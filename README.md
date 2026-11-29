@@ -458,3 +458,89 @@ Vault әкімшісі `open_position` арқылы позиция ашады, `
 
 Екі жабылған позициядан барлығы **0.004635 `TOKEN_A`** және
 **0.000300 `TOKEN_B`** комиссия алынды.
+
+## 14-апта — Liquidity Vault веб-интерфейсі
+
+Сайт Solana Devnet-те жұмыс істейді. Пайдаланушы Phantom әмиянын қосады,
+өзінің TOKEN_A және share балансын, vault-тағы жалпы соманы көреді.
+Батырмалар арқылы UserCard ашуға, токен салуға және shares-ті токенге
+қайтаруға болады. Сайт расталған транзакцияны Explorer сілтемесімен көрсетеді.
+
+| Бет | Демонстрация |
+| --- | --- |
+| Демо-vault | Жаңа сынақ mint-і бар қойма. UserCard, deposit және withdraw осы жерде көрсетіледі. |
+| Raydium vault | 13-аптадағы CLMM қоймасы. Әкімші бетінде swap, позиция ашу, комиссия алу, позиция жабу және sync_vault бар. |
+
+### Жергілікті іске қосу
+
+Ubuntu немесе WSL-де жобаның түбірінен іске қосыңыз.
+
+```bash
+yarn install --frozen-lockfile
+yarn setup-demo
+yarn --cwd app install --frozen-lockfile
+yarn --cwd app test
+yarn --cwd app build
+yarn --cwd app dev
+```
+
+[Демо-vault](http://localhost:5173/?vault=demo) бетін ашыңыз. Phantom-да
+Solana Devnet желісін таңдаңыз. Жергілікті Vite серверінде бөлек сынақ
+әмиянын ашуға да болады. Оның ашық адресін көшіріп, жобаның түбірінде
+100 сынақ токенін беріңіз.
+
+```bash
+yarn faucet PUBLIC_WALLET_ADDRESS 100
+```
+
+Сайттағы **«Создать карточку»** арқылы карточка ашыңыз. **«Внести»** арқылы
+10 TOKEN_A салып, **«Вывести»** арқылы 4 shares шығарыңыз. Жаңа бос vault-та
+осы екі әрекеттен кейін пайдаланушыда 6 shares қалады. Әр сәтті операцияның
+Explorer сілтемесін интерфейстен ашуға болады.
+
+[Raydium vault](http://localhost:5173/?vault=raydium) бетінде **«Страница
+администратора»** батырмасын басыңыз. Транзакцияларға VaultState-тағы devnet
+әкімшісі қол қояды. Әкімші парақшасы TOKEN_A және TOKEN_B балансын, ағымдағы
+тик пен тик қадамын көрсетеді. Swap минимумы SDK есебінің 99%-ына тең.
+Позицияны ашқанда диапазон шектерін тик қадамына сәйкестендіріп, екі
+токеннің лимитін енгізіңіз. Позицияны жапқаннан кейін қалған TOKEN_B-ны
+TOKEN_A-ға ауыстырып, **«Возобновить внесение и вывод»** арқылы vault балансын
+синхрондауға болады.
+
+Сайт пен CLI скрипттері транзакция алдында RPC желісінің Devnet екенін
+тексереді. Репозиторийде тек ашық мекенжайлар сақталады. Жергілікті әмиян
+файлы CLI-де қол қою үшін қолданылады. Сынақ әмиянының тетігі Vite-тің
+әзірлеу режимінде ғана қолжетімді.
+
+### Devnet мекенжайлары
+
+| Аккаунт | Explorer |
+| --- | --- |
+| simple_vault бағдарламасы | [FpCFg8…](https://explorer.solana.com/address/FpCFg8WWuXHwTQK8PPRau5aA71YjdKBiAhgDm3d7rNQy?cluster=devnet) |
+| 13-аптадағы VaultState PDA | [FPG8Ai…](https://explorer.solana.com/address/FPG8Ai5G27v8NVKzZRiE8yVZGiSX6fuVzzHLrm3QTRFX?cluster=devnet) |
+| Raydium CLMM пулы | [FWHDW6…](https://explorer.solana.com/address/FWHDW6erKmWytfLFF2Mcuq9maBYLEEy847EGmNPunMUB?cluster=devnet) |
+
+`yarn setup-demo` демо mint пен VaultState-тың ашық мекенжайларын
+терминалда көрсетеді. Демо mint-і `app/src/vault-demo-config.json` файлына
+сақталады. Команданы қайта іске қоссаңыз, сол mint қолданылады.
+
+### Аккаунттар схемасы
+
+```mermaid
+flowchart TD
+    user["Пайдаланушы әмияны"] --> card["UserCard PDA"]
+    card --> vault["VaultState PDA"]
+    vault --> custody["TOKEN_A және TOKEN_B қоймалары"]
+    vault --> share["Share mint PDA"]
+    vault --> nft["Raydium позиция NFT-і"]
+```
+
+`VaultState` PDA seed-тері — `vault` және TOKEN_A mint. `UserCard` PDA
+seed-тері — `user_card`, VaultState мекенжайы және пайдаланушы мекенжайы.
+VaultState PDA share mint-тің шығару құқығын және қоймадағы токен
+аккаунттарын басқарады.
+
+**Орындаушы** — Көпжасар Бексұлтан. Пайдаланушы беті оқытушының
+14-аптадағы шаблонына сүйенеді. Осы нұсқада ол жеке devnet бағдарламасына
+бейімделіп, әкімші беті, демо қойма және желі тексерісі қосылды.
+[Оқытушының шаблоны](https://github.com/0xnurda/vault-dev/commit/0da0a3b26edc331a4eac35c67b0dd76151c63940)
