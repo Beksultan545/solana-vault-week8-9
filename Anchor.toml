@@ -6,10 +6,10 @@ resolution = true
 skip-lint = false
 
 [programs.devnet]
-simple_vault = "3gXDYQzb7iEjuVQVS5mxnzF9y6DgkBjKUpgxSJF9APzN"
+simple_vault = "9wLovZn9u7zSX7cfXKwQNae5VcHz1vs3hUr3kvwMgeRa"
 
 [programs.localnet]
-simple_vault = "EbojNUfh9Jk6dyZaaQAJWofbdnkvdxfQbeAPq6iWoHAu"
+simple_vault = "9wLovZn9u7zSX7cfXKwQNae5VcHz1vs3hUr3kvwMgeRa"
 
 [registry]
 url = "https://api.apr.dev"
