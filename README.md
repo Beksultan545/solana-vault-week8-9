@@ -62,3 +62,25 @@ Explorer-дегі ішкі нұсқаулар:
 - [Пулды ашу транзакциясы](https://explorer.solana.com/tx/4V4JsrVhULSqyn9dkEJpS5uMood7wCxfuNJGBz5dykCKLeYLsZEdPc44Rh3YtUgbtQJ2Mgc17BsgfKbjYPY8FKLk?cluster=devnet)
 - [Позиция аккаунты](https://explorer.solana.com/address/24CeZFaw3aZ3tdtp4JpEPEP9ehQqyt9vSjiVuhpFa1jw?cluster=devnet)
 - [Позицияны ашу транзакциясы](https://explorer.solana.com/tx/pCzgsmHNdH9VMyd5aGQdJidwkM9vDj6kfj7fTcCvR5ivqohdt6zYprEbDJ1GkK5B7QexFM1N9P9s1BN33wQn8L8?cluster=devnet)
+
+## 12-апта — Vault арқылы Raydium CLMM swap
+
+Vault әкімшісі Raydium CLMM бағдарламасын CPI арқылы шақырып, Vault-тегі
+TOKEN_A мен TOKEN_B арасында айырбас жасай алады. Екінші токен бөлек
+`quote_reserve` PDA аккаунтында сақталады. Swap-қа Vault PDA қол қояды.
+Vault қаражаты TOKEN_B-ге ауысқанда депозит пен шығару уақытша тоқтайды.
+
+| Devnet тексерісі | Нәтиже |
+| --- | --- |
+| Айырбас | 1 TOKEN_A → 0.98 TOKEN_B |
+| Минималды нәтиже | 0.98 TOKEN_B |
+| Баға, 1 TOKEN_A үшін | 1.000000000000 → 0.997368089882 TOKEN_B |
+| Айырбастан кейін Vault-та | 5 TOKEN_A және 0.98 TOKEN_B |
+| Әдейі тым жоғары минимум | Симуляцияда `TooLittleOutputReceived` |
+
+- [Devnet бағдарламасы](https://explorer.solana.com/address/9wLovZn9u7zSX7cfXKwQNae5VcHz1vs3hUr3kvwMgeRa?cluster=devnet)
+- [Raydium CLMM пулы](https://explorer.solana.com/address/2H18bE642Bonw1hbPX1HNfWotRzygVZwcPgtUgVzBGrv?cluster=devnet)
+- [Сәтті swap транзакциясы](https://explorer.solana.com/tx/5ZRsVELLLWjNm1ZYzVreiwwkX7MJ3BjvUMrxykDrA83U1qTTZ4n5N4kX5iaY6bPaA4637yTkVCW3LXv8EaqhfeWB?cluster=devnet)
+
+Баға есебінің скрипті — \`scripts/quote-own-swap.cjs\`.
+Алғашқы Vault swap-ын тексеру скрипті — \`scripts/test-own-vault-swap.cjs\`.
