@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="kk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vault бақылау тақтасы</title>
+</head>
+<body>
+  <main class="dashboard">
+    <header class="toolbar">
+      <strong>Vault · Devnet</strong>
+      <button id="wallet" type="button">Phantom қосу</button>
+    </header>
+    <nav class="links" aria-label="Vault таңдау">
+      <a href="./">Raydium Vault</a>
+      <a href="?vault=demo">Демо Vault</a>
+    </nav>
+    <section class="overview">
+      <h1>Vault бақылау тақтасы</h1>
+      <div class="links">
+        <a id="vault-link" target="_blank" rel="noopener noreferrer">Vault Explorer ↗</a>
+        <a id="position-link" target="_blank" rel="noopener noreferrer" hidden>Raydium позициясы ↗</a>
+      </div>
+      <dl class="grid">
+        <div><dt>TOKEN_A резерві</dt><dd id="reserve-a">—</dd></div>
+        <div><dt>TOKEN_B резерві</dt><dd id="reserve-b">—</dd></div>
+        <div><dt>Барлық үлес</dt><dd id="supply">—</dd></div>
+      </dl>
+      <p id="position">Позицияны тексеріп жатыр…</p>
+    </section>
+    <section class="account">
+      <h2>Менің әмияным</h2>
+      <p id="address">Балансыңды көру үшін Phantom қос.</p>
+      <dl class="grid">
+        <div><dt>TOKEN_A</dt><dd id="user-a">—</dd></div>
+        <div><dt>Vault үлесім</dt><dd id="user-shares">—</dd></div>
+        <div><dt>SOL</dt><dd id="user-sol">—</dd></div>
+      </dl>
+    </section>
+    <section class="account" id="trade">
+      <form id="vault-actions" hidden>
+        <h2>Демо Vault операциялары</h2>
+        <label for="action-amount">Салу үшін TOKEN_A, шығару үшін үлес мөлшерін енгіз.</label>
+        <input id="action-amount" type="text" inputmode="decimal" placeholder="Мысалы, 4" required>
+        <div class="links">
+          <button type="submit" value="deposit">Салу</button>
+          <button type="submit" value="withdraw">Шығару</button>
+        </div>
+        <p id="action-status" role="status"></p>
+        <a id="action-link" target="_blank" rel="noopener noreferrer" hidden>Транзакцияны Explorer-де ашу ↗</a>
+      </form>
+    </section>
+    <section class="account" id="admin-panel" hidden>
+      <h2>Raydium Vault әкімшісі</h2>
+      <p id="admin-access"></p>
+      <form id="admin-form">
+        <div class="links">
+          <button type="submit" value="collect" disabled>Комиссия жинау</button>
+          <button type="submit" value="close" disabled>Позицияны жабу</button>
+        </div>
+        <fieldset>
+          <legend>Айырбас</legend>
+          <p>Айырбастау үшін Vault-та ашық позиция болмауы керек.</p>
+          <label>Бағыт
+            <select id="swap-direction">
+              <option value="asset-to-quote">TOKEN_A → TOKEN_B</option>
+              <option value="quote-to-asset">TOKEN_B → TOKEN_A</option>
+            </select>
+          </label>
+          <label>Мөлшері <input id="swap-amount" inputmode="decimal" placeholder="Мысалы, 0.50"></label>
+          <button type="submit" value="swap" disabled>Айырбастау</button>
+        </fieldset>
+        <fieldset>
+          <legend>Жаңа позиция</legend>
+          <p>Диапазон ағымдағы тикке қарай есептеледі.</p>
+          <label>TOKEN_A лимиті <input id="max-asset" inputmode="decimal"></label>
+          <label>TOKEN_B лимиті <input id="max-quote" inputmode="decimal"></label>
+          <button type="submit" value="open" disabled>Позиция ашу</button>
+        </fieldset>
+      </form>
+      <p id="admin-status" role="status"></p>
+      <a id="admin-link" target="_blank" rel="noopener noreferrer" hidden>Транзакцияны Explorer-де ашу ↗</a>
+    </section>
+    <footer>
+      <p id="status" role="status"></p>
+      <button id="refresh" class="secondary" type="button">Жаңарту</button>
+    </footer>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
