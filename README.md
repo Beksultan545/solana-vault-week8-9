@@ -42,3 +42,23 @@ Explorer-дегі ішкі нұсқаулар:
 - `transferChecked` — бағдарлама қойма PDA-сының атынан 4 токенді пайдаланушыға аударады.
 
 [Шығару транзакциясы](https://explorer.solana.com/tx/wiAckKryxWTh6wFPSWmjYYFkmrV3ebYM3QmT5oh6bnub81JSbaHr8Q9utgx16tNXbebGPi2BDDVTAq7J5priSrH?cluster=devnet) · [Бағдарламаны жаңарту](https://explorer.solana.com/tx/2cVUH5fMeZW15Eh2cnNzCmkrZc5Te95M8Wihnj8GmfSP56qqZHbDeYwsFhDFH7zHBjN7ERHp5WVB5v8kPvdCpuNi?cluster=devnet)
+
+## 11-апта — Raydium CLMM пулы
+
+9-аптадағы тест токенін `TOKEN_A` ретінде қолдандым және екінші тест токенін (`TOKEN_B`) жасадым. `scripts/create-own-pool.cjs` Raydium SDK арқылы Devnet пулын ашады. Пулдың комиссиясы — 0,25%, тик қадамы — 60.
+
+| Дерек | Мәні |
+| --- | --- |
+| TOKEN_A | [EuTL9X…BrqA](https://explorer.solana.com/address/EuTL9X7yy9Vk8a3r65iQMoxoayccV9issVu22onjBrqA?cluster=devnet) |
+| TOKEN_B | [2XrRVC…xHm](https://explorer.solana.com/address/2XrRVCcJn9D4LusecfYu1ogrCJT1vhxkCZBytFVF3xHm?cluster=devnet) |
+| Бастапқы баға | 1 TOKEN_B = 1 TOKEN_A |
+| Позиция диапазоны | 0.94743466–1.05548175 TOKEN_A / TOKEN_B |
+| Тиктер | −540…540 |
+| Нақты салынған мөлшер | 20 TOKEN_A және 20 TOKEN_B |
+
+Позицияны өзімнің тест әмиянымнан аштым. Бағаға екі жаққа да қозғалу үшін шамамен 5% орын қалдырдым. Шектерді пулдың тик қадамына сәйкестендірдім.
+
+- [Raydium пулы](https://explorer.solana.com/address/2H18bE642Bonw1hbPX1HNfWotRzygVZwcPgtUgVzBGrv?cluster=devnet)
+- [Пулды ашу транзакциясы](https://explorer.solana.com/tx/4V4JsrVhULSqyn9dkEJpS5uMood7wCxfuNJGBz5dykCKLeYLsZEdPc44Rh3YtUgbtQJ2Mgc17BsgfKbjYPY8FKLk?cluster=devnet)
+- [Позиция аккаунты](https://explorer.solana.com/address/24CeZFaw3aZ3tdtp4JpEPEP9ehQqyt9vSjiVuhpFa1jw?cluster=devnet)
+- [Позицияны ашу транзакциясы](https://explorer.solana.com/tx/pCzgsmHNdH9VMyd5aGQdJidwkM9vDj6kfj7fTcCvR5ivqohdt6zYprEbDJ1GkK5B7QexFM1N9P9s1BN33wQn8L8?cluster=devnet)
