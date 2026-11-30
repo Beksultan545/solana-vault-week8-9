@@ -1,5 +1,5 @@
 use anchor_lang::prelude::*;
-use anchor_spl::token::{Mint, Token, TokenAccount};
+use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, TransferChecked};
 
 declare_id!("9wLovZn9u7zSX7cfXKwQNae5VcHz1vs3hUr3kvwMgeRa");
 
@@ -28,6 +28,54 @@ pub mod simple_vault {
             shares_received: 0,
             bump: ctx.bumps.card,
         });
+        Ok(())
+    }
+
+    pub fn deposit(ctx: Context<Deposit>, amount: u64, min_shares: u64) -> Result<()> {
+        require!(amount > 0, DepositError::ZeroAmount);
+        let accounts = ctx.accounts;
+        let reserves = accounts.reserve.amount;
+        let supply = accounts.share_mint.supply;
+        let shares = match (reserves, supply) {
+            (_, 0) => amount,
+            (0, _) => return err!(DepositError::EmptyReserve),
+            _ => u64::try_from(u128::from(amount) * u128::from(supply) / u128::from(reserves))
+                .map_err(|_| error!(DepositError::Overflow))?,
+        };
+        require!(shares > 0 && shares >= min_shares, DepositError::InsufficientShares);
+
+        let total_tokens = add(reserves, amount)?;
+        let total_shares = add(supply, shares)?;
+        let deposited = add(accounts.card.tokens_deposited, amount)?;
+        let received = add(accounts.card.shares_received, shares)?;
+
+        token::transfer_checked(
+            CpiContext::new(accounts.token_program.to_account_info(), TransferChecked {
+                from: accounts.user_tokens.to_account_info(),
+                to: accounts.reserve.to_account_info(),
+                mint: accounts.asset_mint.to_account_info(),
+                authority: accounts.user.to_account_info(),
+            }),
+            amount,
+            accounts.asset_mint.decimals,
+        )?;
+
+        let vault = &accounts.vault;
+        let bump = [vault.bump];
+        let seeds: &[&[u8]] = &[b"vault", vault.admin.as_ref(), vault.asset_mint.as_ref(), &bump];
+        token::mint_to(
+            CpiContext::new_with_signer(accounts.token_program.to_account_info(), MintTo {
+                mint: accounts.share_mint.to_account_info(),
+                to: accounts.user_shares.to_account_info(),
+                authority: vault.to_account_info(),
+            }, &[seeds]),
+            shares,
+        )?;
+
+        accounts.vault.total_tokens = total_tokens;
+        accounts.vault.total_shares = total_shares;
+        accounts.card.tokens_deposited = deposited;
+        accounts.card.shares_received = received;
         Ok(())
     }
 }
@@ -115,4 +163,44 @@ pub struct UserCard {
     pub tokens_deposited: u64,
     pub shares_received: u64,
     pub bump: u8,
+}
+
+fn add(left: u64, right: u64) -> Result<u64> {
+    left.checked_add(right).ok_or_else(|| error!(DepositError::Overflow))
+}
+
+#[derive(Accounts)]
+pub struct Deposit<'info> {
+    pub user: Signer<'info>,
+    pub asset_mint: Account<'info, Mint>,
+
+    #[account(mut, has_one = asset_mint, has_one = reserve, has_one = share_mint,
+        seeds = [b"vault", vault.admin.as_ref(), asset_mint.key().as_ref()], bump = vault.bump)]
+    pub vault: Account<'info, VaultState>,
+
+    #[account(mut, has_one = vault, constraint = card.owner == user.key(),
+        seeds = [b"card", vault.key().as_ref(), user.key().as_ref()], bump = card.bump)]
+    pub card: Account<'info, UserCard>,
+
+    #[account(mut, token::mint = asset_mint, token::authority = vault)]
+    pub reserve: Account<'info, TokenAccount>,
+    #[account(mut, mint::authority = vault)]
+    pub share_mint: Account<'info, Mint>,
+    #[account(mut, token::mint = asset_mint, token::authority = user)]
+    pub user_tokens: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = share_mint, token::authority = user)]
+    pub user_shares: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[error_code]
+pub enum DepositError {
+    #[msg("Deposit amount must be positive")]
+    ZeroAmount,
+    #[msg("Outstanding shares have no assets in reserve")]
+    EmptyReserve,
+    #[msg("Deposit does not meet the minimum shares")]
+    InsufficientShares,
+    #[msg("Amount exceeds the supported range")]
+    Overflow,
 }

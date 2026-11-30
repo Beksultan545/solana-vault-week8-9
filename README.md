@@ -17,3 +17,15 @@ Anchor жобасы оқытушының бастапқы репозиторий
 - Devnet-те тест mint-і, қойма және карточка бір транзакцияда құрылды. Нәтиже — `WEEK 8 DEVNET PASS`.
 
 [Devnet бағдарламасы](https://explorer.solana.com/address/9wLovZn9u7zSX7cfXKwQNae5VcHz1vs3hUr3kvwMgeRa?cluster=devnet) · [Тест токенінің mint-і](https://explorer.solana.com/address/EuTL9X7yy9Vk8a3r65iQMoxoayccV9issVu22onjBrqA?cluster=devnet) · [Аккаунттар ашылған транзакция](https://explorer.solana.com/tx/TdHXZUiTZmYLxDZxcNW8a9uPpjoQimM84oLcKr246rvBBkMLGDodBUShg64panyu4VwYETjnFA5Exh7PmwxFkML?cluster=devnet)
+
+## 9-апта — Депозит және үлес
+
+`deposit(amount, min_shares)` токенді қоймаға өткізеді және пайдаланушыға үлес шығарады.
+Алғашқы салым 1:1 есептеледі. Кейінгі салымда үлес мөлшері қоймадағы нақты токен балансы мен айналымдағы үлес санына байланысты.
+Нөлдік салым және `min_shares` шегінен төмен нәтиже қабылданбайды.
+
+- Devnet-те 10 тест токені салынды. Қойма балансы 10 токенге жетті, ал әмиянға 10 share түсті.
+- Explorer-дегі `transferChecked` токеннің қоймаға өткенін, `mintTo` үлестің шығарылғанын көрсетеді.
+- Жергілікті сынақта қойма балансы 120 токен және үлес саны 100 болғанда, 12 токенге 10 share берілді.
+
+[Депозит транзакциясы](https://explorer.solana.com/tx/57MSWFTjwfkUXsF16fzcFveMX1wZjoMnMmBeTA7Hv3quyhJkmpom26tYgE5iDJtVSeMgxtrSbqhneXQ1FzCgM7oQ?cluster=devnet) · [Бағдарламаны жаңарту транзакциясы](https://explorer.solana.com/tx/4gWCQyBVk4qhtEUzxGwNQReJTyfJPj3M2ZmowsFqyqjf3r88xzDj6xDoeZbqwjkxVwSZF5hQd3m1Ciigonv54MAN?cluster=devnet)
