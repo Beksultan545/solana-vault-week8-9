@@ -145,6 +145,10 @@ pub fn swap<'a, 'b, 'c: 'info, 'info>(
         amount_in
     };
     require!(amount_in > 0, VaultError::ZeroAmount);
+    require!(min_amount_out > 0, VaultError::SwapMinimumRequired);
+
+    let balance_a_before = ctx.accounts.vault_token_account.amount;
+    let balance_b_before = ctx.accounts.vault_token_account_b.amount;
 
     let vault = &ctx.accounts.vault_state;
     let (input_mint, output_mint) = if a_to_b {
@@ -199,7 +203,31 @@ pub fn swap<'a, 'b, 'c: 'info, 'info>(
     // Деньги vault теперь не только в TOKEN_A → deposit/withdraw на паузе до sync_vault
     ctx.accounts.vault_state.in_market = true;
 
-    msg!("Swap: {} in (a_to_b={}), min_out={}", amount_in, a_to_b, min_amount_out);
+    ctx.accounts.vault_token_account.reload()?;
+    ctx.accounts.vault_token_account_b.reload()?;
+    let balance_a_after = ctx.accounts.vault_token_account.amount;
+    let balance_b_after = ctx.accounts.vault_token_account_b.amount;
+    let (input_spent, output_received) = if a_to_b {
+        (
+            checked_delta(balance_a_before, balance_a_after)?,
+            checked_delta(balance_b_after, balance_b_before)?,
+        )
+    } else {
+        (
+            checked_delta(balance_b_before, balance_b_after)?,
+            checked_delta(balance_a_after, balance_a_before)?,
+        )
+    };
+    require!(input_spent > 0 && input_spent <= amount_in, VaultError::UnexpectedBalanceChange);
+    require_gte!(output_received, min_amount_out, VaultError::UnexpectedBalanceChange);
+    emit!(SwapSettled {
+        vault: ctx.accounts.vault_state.key(),
+        pool: ctx.accounts.pool_state.key(),
+        a_to_b,
+        input_spent,
+        minimum_output: min_amount_out,
+        output_received,
+    });
     Ok(())
 }
 
@@ -236,4 +264,18 @@ pub fn sync_vault(ctx: Context<SyncVault>) -> Result<()> {
 
     msg!("Vault synced: total_tokens {} -> {}", before, vault.total_tokens);
     Ok(())
+}
+
+#[event]
+pub struct SwapSettled {
+    pub vault: Pubkey,
+    pub pool: Pubkey,
+    pub a_to_b: bool,
+    pub input_spent: u64,
+    pub minimum_output: u64,
+    pub output_received: u64,
+}
+
+fn checked_delta(high: u64, low: u64) -> Result<u64> {
+    high.checked_sub(low).ok_or_else(|| error!(VaultError::UnexpectedBalanceChange))
 }
