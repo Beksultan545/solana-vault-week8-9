@@ -84,3 +84,23 @@ Vault қаражаты TOKEN_B-ге ауысқанда депозит пен ш�
 
 Баға есебінің скрипті — \`scripts/quote-own-swap.cjs\`.
 Алғашқы Vault swap-ын тексеру скрипті — \`scripts/test-own-vault-swap.cjs\`.
+
+## 13-апта — Raydium позициясы және диапазонды ауыстыру
+
+Vault әкімшісі `open_position`, `collect_fees` және `close_position`
+нұсқаулары арқылы Raydium CLMM позициясын басқарады. Позицияның
+Token-2022 NFT-сі Vault PDA-ға тиесілі. Жабу кезінде токендер Vault
+резервтеріне қайтады. Скрипт жабу алдында симуляция жасап, алынатын
+токендердің минималды мөлшерін есептейді.
+
+| Devnet сынағы | Нәтиже | Explorer |
+| --- | --- | --- |
+| Алғашқы позицияны ашу | Диапазон −240 → 240, өтімділік 4240 | [Транзакция](https://explorer.solana.com/tx/4fQHfauRoqDNWyWoGNUbErKyujxeQq9cc9UJ6F2A1pZoscpkkp2uzZbTKTmvov4a3jksoixBujmfjT5iCJzhfBDM?cluster=devnet) |
+| Комиссия жинау | Vault-қа 0.01 TOKEN_A және 0.01 TOKEN_B түсті, өтімділік 4240 | [Транзакция](https://explorer.solana.com/tx/48f37ghxrZ5wzxh8gEdDroiCS2EAK8AMnDgmX3rt6zvTR5gJmYpkp1ENv9vHTmHk1kJr7cVK91pUC8nQX61xsn1o?cluster=devnet) |
+| Алғашқы позицияны жабу | 0.65 TOKEN_A және 0.35 TOKEN_B қайтты | [Транзакция](https://explorer.solana.com/tx/3VGoHxuMj28PYSBrQdXjSZPC1FPKbcn5YFa79Ekn3XmdnmSLk7unYScJQhtwqiBcj5DJ1SWbRXqkh4zZHQKH8LwA?cluster=devnet) |
+| Тар позицияны ашу | Диапазон 0 → 180, бастапқы тик 72 | [Транзакция](https://explorer.solana.com/tx/493pAXr2WkeH8JCgSLAukJXEeTd4WCQkxjacyKGzhz5h6ye3bBc5MCTY6z4hUVn7n2xTyNQpD3D57eCJNkq85dMe?cluster=devnet) |
+| Диапазоннан шығу | Сынақ айырбасынан кейін тик 195 болды | [Транзакция](https://explorer.solana.com/tx/CK8iTTtXgHqpymvhFXWS3KqKRrYm3iMUwRhyKGKXBxgpNkrG61MMFRR84HE7AdV4x3hFBLRPUZME8AHVRWbWaoi?cluster=devnet) |
+| Ескі позицияны жабу | 0.50 TOKEN_A және 0 TOKEN_B қайтты | [Транзакция](https://explorer.solana.com/tx/5xzfLvBsg3ETRDCmQuQeQyjM5DbVmepLwzjvES2CUqna1yT6DRsNzhinzw1c9ucTbXs9tewZNNW3hKQdBXK6c55E?cluster=devnet) |
+| Жаңа позицияны ашу | Диапазон 120 → 300, ағымдағы тик 195, өтімділік 5802 | [Транзакция](https://explorer.solana.com/tx/23Jk6T5s3pRFWnP7WYwqshgpc92TRhCMEgEeeaLjBUkYdrGVqSjeazK4RPToQXhnfUrec8xNKq4QcU6nMgDrDDvZ?cluster=devnet) |
+
+Devnet тексерулерінің скрипттері `scripts/` папкасында.

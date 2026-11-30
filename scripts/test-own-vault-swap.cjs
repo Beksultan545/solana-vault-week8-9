@@ -50,6 +50,9 @@ async function main() {
     [Buffer.from(seed), vault.toBuffer()], program.programId,
   )[0];
   const pair = derive("pair");
+  const [positionRecord] = PublicKey.findProgramAddressSync(
+    [Buffer.from("position"), pair.toBuffer()], program.programId,
+  );
   const quoteReserve = derive("quote_reserve");
   const prior = await rpc.getAccountInfo(pair);
   if (prior?.data.length) {
@@ -95,7 +98,7 @@ async function main() {
     tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId,
   }).instruction();
   const swap = (minimumOut) => program.methods.swap(amountIn, minimumOut, true).accountsStrict({
-    admin, vault, pair, assetMint, quoteMint, reserve, quoteReserve, pool,
+    admin, vault, pair, positionRecord, assetMint, quoteMint, reserve, quoteReserve, pool,
     ammConfig: new PublicKey(poolInfo.config.id),
     observation: new PublicKey(poolKeys.observationId),
     poolInput: new PublicKey(assetIsMintA ? poolKeys.vault.A : poolKeys.vault.B),

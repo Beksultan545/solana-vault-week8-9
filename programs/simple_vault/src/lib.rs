@@ -3,11 +3,13 @@ use anchor_lang::solana_program::{
     instruction::{AccountMeta, Instruction},
     program::invoke_signed,
 };
-use anchor_spl::token_2022::Token2022;
+use anchor_spl::associated_token::AssociatedToken;
+use anchor_spl::token_2022::{spl_token_2022, Token2022};
+use spl_token_2022::extension::StateWithExtensions;
 
 const RAYDIUM_CLMM_DEVNET: Pubkey = pubkey!("DRayAUgENGQBKVaX8owNhgzkEDyoHTGVEGHVJT1E9pfH");
 const MEMO_PROGRAM: Pubkey = pubkey!("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
-use anchor_spl::token::{self, Burn, Mint, MintTo, Token, TokenAccount, TransferChecked};
+use anchor_spl::token::{self, Approve, Burn, Mint, MintTo, Revoke, Token, TokenAccount, TransferChecked};
 
 declare_id!("9wLovZn9u7zSX7cfXKwQNae5VcHz1vs3hUr3kvwMgeRa");
 
@@ -153,6 +155,11 @@ pub mod simple_vault {
     ) -> Result<()> {
         require!(amount_in > 0, VaultError::ZeroAmount);
         require!(min_amount_out > 0, VaultError::SwapMinimumRequired);
+        require!(
+            ctx.accounts.position_record.data_is_empty()
+                && *ctx.accounts.position_record.owner == System::id(),
+            VaultError::ClosePositionFirst
+        );
 
         let accounts = ctx.accounts;
         let (input, output, input_mint, output_mint) = if asset_to_quote {
@@ -228,6 +235,159 @@ pub mod simple_vault {
         Ok(())
     }
 
+    pub fn open_position<'info>(
+        ctx: Context<'_, '_, '_, 'info, OpenPosition<'info>>,
+        lower_tick: i32,
+        upper_tick: i32,
+        lower_array_start: i32,
+        upper_array_start: i32,
+        max_asset: u64,
+        max_quote: u64,
+        base_is_asset: bool,
+    ) -> Result<()> {
+        require!(lower_tick < upper_tick, VaultError::InvalidPositionRange);
+        require!(max_asset > 0 && max_quote > 0, VaultError::ZeroAmount);
+        let accounts = ctx.accounts;
+        let vault = &accounts.vault;
+        let max_balances = [(accounts.reserve.amount, max_asset), (accounts.quote_reserve.amount, max_quote)];
+        require!(max_balances.iter().all(|(balance, max)| balance >= max), VaultError::PositionLimitAboveReserve);
+
+        let asset_first = accounts.pool_first.mint == accounts.reserve.mint;
+        let (first, second, first_mint, second_mint, first_max, second_max) = if asset_first {
+            (&accounts.reserve, &accounts.quote_reserve, &accounts.asset_mint, &accounts.quote_mint, max_asset, max_quote)
+        } else {
+            (&accounts.quote_reserve, &accounts.reserve, &accounts.quote_mint, &accounts.asset_mint, max_quote, max_asset)
+        };
+        require_keys_eq!(accounts.pool_first.mint, first_mint.key(), VaultError::WrongSwapMint);
+        require_keys_eq!(accounts.pool_second.mint, second_mint.key(), VaultError::WrongSwapMint);
+
+        let seeds: &[&[u8]] = &[b"vault", vault.admin.as_ref(), vault.asset_mint.as_ref(), &[vault.bump]];
+        let signer = &[seeds];
+        let token_program = accounts.token_program.to_account_info();
+        for (reserve, max) in [(first, first_max), (second, second_max)] {
+            token::approve(
+                CpiContext::new_with_signer(token_program.clone(), Approve {
+                    to: reserve.to_account_info(),
+                    delegate: accounts.admin.to_account_info(),
+                    authority: vault.to_account_info(),
+                }, signer),
+                max,
+            )?;
+        }
+
+        // Raydium OpenPositionWithToken22Nft uses the administrator as payer and
+        // transfer delegate. The Vault PDA receives the Token-2022 position NFT.
+        let mut metas = Vec::with_capacity(21);
+        let mut infos = Vec::with_capacity(22);
+        let mut push = |info: AccountInfo<'info>, writable: bool, signer: bool| {
+            metas.push(AccountMeta {
+                pubkey: *info.key,
+                is_writable: writable,
+                is_signer: signer,
+            });
+            infos.push(info);
+        };
+        push(accounts.admin.to_account_info(), true, true);
+        push(vault.to_account_info(), false, false);
+        push(accounts.nft_mint.to_account_info(), true, true);
+        push(accounts.nft_account.to_account_info(), true, false);
+        push(accounts.pool.to_account_info(), true, false);
+        push(accounts.protocol_position.to_account_info(), true, false);
+        push(accounts.lower_tick_array.to_account_info(), true, false);
+        push(accounts.upper_tick_array.to_account_info(), true, false);
+        push(accounts.personal_position.to_account_info(), true, false);
+        push(first.to_account_info(), true, false);
+        push(second.to_account_info(), true, false);
+        push(accounts.pool_first.to_account_info(), true, false);
+        push(accounts.pool_second.to_account_info(), true, false);
+        push(accounts.rent.to_account_info(), false, false);
+        push(accounts.system_program.to_account_info(), false, false);
+        push(token_program.clone(), false, false);
+        push(accounts.associated_token_program.to_account_info(), false, false);
+        push(accounts.token_2022_program.to_account_info(), false, false);
+        push(first_mint.to_account_info(), false, false);
+        push(second_mint.to_account_info(), false, false);
+        push(accounts.bitmap.to_account_info(), true, false);
+
+        let mut data = Vec::with_capacity(59);
+        data.extend_from_slice(&[77, 255, 174, 82, 125, 29, 201, 46]);
+        for tick in [lower_tick, upper_tick, lower_array_start, upper_array_start] {
+            data.extend_from_slice(&tick.to_le_bytes());
+        }
+        data.extend_from_slice(&0_u128.to_le_bytes());
+        data.extend_from_slice(&first_max.to_le_bytes());
+        data.extend_from_slice(&second_max.to_le_bytes());
+        data.extend_from_slice(&[0, 1, u8::from(base_is_asset == asset_first)]);
+        infos.push(accounts.clmm_program.to_account_info());
+        invoke_signed(
+            &Instruction { program_id: RAYDIUM_CLMM_DEVNET, accounts: metas, data },
+            &infos,
+            &[],
+        )?;
+
+        for reserve in [first, second] {
+            token::revoke(CpiContext::new_with_signer(token_program.clone(), Revoke {
+                source: reserve.to_account_info(),
+                authority: vault.to_account_info(),
+            }, signer))?;
+        }
+        require_keys_eq!(*accounts.personal_position.owner, RAYDIUM_CLMM_DEVNET);
+        require_keys_eq!(*accounts.nft_account.owner, Token2022::id());
+        let nft_info = accounts.nft_account.to_account_info();
+        let nft_data = nft_info.try_borrow_data()?;
+        let nft = StateWithExtensions::<spl_token_2022::state::Account>::unpack(&nft_data)?;
+        require_keys_eq!(nft.base.owner, vault.key());
+        require_keys_eq!(nft.base.mint, accounts.nft_mint.key());
+        require!(nft.base.amount == 1, VaultError::InvalidPositionNft);
+
+        accounts.reserve.reload()?;
+        accounts.quote_reserve.reload()?;
+        accounts.position_record.set_inner(PositionRecord {
+            pair: accounts.pair.key(),
+            personal_position: accounts.personal_position.key(),
+            nft_mint: accounts.nft_mint.key(),
+            nft_account: accounts.nft_account.key(),
+            lower_tick,
+            upper_tick,
+        });
+        accounts.pair.quote_exposure = true;
+        accounts.vault.total_tokens = accounts.reserve.amount;
+        Ok(())
+    }
+
+    pub fn collect_fees(ctx: Context<ManagePosition>) -> Result<()> {
+        decrease_position(ctx.accounts, 0, 0, 0)?;
+        ctx.accounts.reserve.reload()?;
+        ctx.accounts.vault.total_tokens = ctx.accounts.reserve.amount;
+        Ok(())
+    }
+
+    pub fn close_position(
+        ctx: Context<ManagePosition>,
+        min_asset: u64,
+        min_quote: u64,
+    ) -> Result<()> {
+        let accounts = ctx.accounts;
+        let liquidity = {
+            let data = accounts.personal_position.try_borrow_data()?;
+            require!(
+                data.len() >= 97 && data[..8] == [70, 111, 150, 126, 230, 15, 25, 117],
+                VaultError::InvalidRaydiumPosition
+            );
+            // Raydium layout: discriminator, bump, NFT mint, pool, two ticks, liquidity.
+            let mut bytes = [0; 16];
+            bytes.copy_from_slice(&data[81..97]);
+            u128::from_le_bytes(bytes)
+        };
+
+        decrease_position(accounts, liquidity, min_asset, min_quote)?;
+        close_raydium_position(accounts)?;
+        accounts.reserve.reload()?;
+        accounts.quote_reserve.reload()?;
+        accounts.vault.total_tokens = accounts.reserve.amount;
+        accounts.pair.quote_exposure = accounts.quote_reserve.amount != 0;
+        accounts.position_record.close(accounts.admin.to_account_info())
+    }
 }
 
 #[derive(Accounts)]
@@ -365,7 +525,7 @@ pub enum VaultError {
     MinimumNotMet,
     #[msg("The second token must differ from the vault asset")]
     IdenticalMints,
-    #[msg("Convert the quote reserve back to the asset before deposits or withdrawals")]
+    #[msg("Close any position and convert the quote reserve before deposits or withdrawals")]
     VaultInQuote,
     #[msg("Swap requires a positive minimum output")]
     SwapMinimumRequired,
@@ -377,6 +537,16 @@ pub enum VaultError {
     PartialSwap,
     #[msg("Swap returned less than the minimum output")]
     SwapBelowMinimum,
+    #[msg("Close the active liquidity position before swapping")]
+    ClosePositionFirst,
+    #[msg("The lower tick must be below the upper tick")]
+    InvalidPositionRange,
+    #[msg("Position token limits exceed the Vault reserve")]
+    PositionLimitAboveReserve,
+    #[msg("The Vault did not receive exactly one position NFT")]
+    InvalidPositionNft,
+    #[msg("Invalid Raydium personal position layout")]
+    InvalidRaydiumPosition,
 }
 
 #[derive(Accounts)]
@@ -470,6 +640,9 @@ pub struct Swap<'info> {
     #[account(mut, has_one = vault, has_one = quote_mint, has_one = quote_reserve, has_one = pool,
         seeds = [b"pair", vault.key().as_ref()], bump)]
     pub pair: Account<'info, PairState>,
+    /// CHECK: Canonical record PDA. Swaps require this address to be uninitialized.
+    #[account(seeds = [b"position", pair.key().as_ref()], bump)]
+    pub position_record: UncheckedAccount<'info>,
     pub asset_mint: Account<'info, Mint>,
     pub quote_mint: Account<'info, Mint>,
     #[account(mut, token::mint = asset_mint, token::authority = vault)]
@@ -497,4 +670,216 @@ pub struct Swap<'info> {
     /// CHECK: Address and executable flag identify the Devnet Raydium CLMM program.
     #[account(address = RAYDIUM_CLMM_DEVNET, executable)]
     pub clmm_program: UncheckedAccount<'info>,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct PositionRecord {
+    pub pair: Pubkey,
+    pub personal_position: Pubkey,
+    pub nft_mint: Pubkey,
+    pub nft_account: Pubkey,
+    pub lower_tick: i32,
+    pub upper_tick: i32,
+}
+
+#[derive(Accounts)]
+pub struct OpenPosition<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(mut, has_one = admin, has_one = asset_mint, has_one = reserve,
+        seeds = [b"vault", vault.admin.as_ref(), asset_mint.key().as_ref()], bump = vault.bump)]
+    pub vault: Account<'info, VaultState>,
+    #[account(mut, has_one = vault, has_one = quote_mint, has_one = quote_reserve, has_one = pool,
+        seeds = [b"pair", vault.key().as_ref()], bump)]
+    pub pair: Account<'info, PairState>,
+    #[account(init, payer = admin, space = 8 + PositionRecord::INIT_SPACE,
+        seeds = [b"position", pair.key().as_ref()], bump)]
+    pub position_record: Account<'info, PositionRecord>,
+    pub asset_mint: Account<'info, Mint>,
+    pub quote_mint: Account<'info, Mint>,
+    #[account(mut, token::mint = asset_mint, token::authority = vault)]
+    pub reserve: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = quote_mint, token::authority = vault)]
+    pub quote_reserve: Box<Account<'info, TokenAccount>>,
+    /// CHECK: Bound to the pair and checked by Raydium.
+    #[account(mut, owner = RAYDIUM_CLMM_DEVNET)]
+    pub pool: UncheckedAccount<'info>,
+    #[account(mut, token::authority = pool)]
+    pub pool_first: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::authority = pool)]
+    pub pool_second: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub nft_mint: Signer<'info>,
+    /// CHECK: Created by Raydium. Mint, amount and Vault ownership are verified after CPI.
+    #[account(mut)]
+    pub nft_account: UncheckedAccount<'info>,
+    /// CHECK: Raydium initializes and validates the canonical personal position.
+    #[account(mut)]
+    pub personal_position: UncheckedAccount<'info>,
+    /// CHECK: Raydium validates the protocol position account.
+    #[account(mut)]
+    pub protocol_position: UncheckedAccount<'info>,
+    /// CHECK: Raydium checks the tick array address and range.
+    #[account(mut)]
+    pub lower_tick_array: UncheckedAccount<'info>,
+    /// CHECK: Raydium checks the tick array address and range.
+    #[account(mut)]
+    pub upper_tick_array: UncheckedAccount<'info>,
+    /// CHECK: Canonical Raydium tick bitmap extension for the selected pool.
+    #[account(mut, owner = RAYDIUM_CLMM_DEVNET,
+        seeds = [b"pool_tick_array_bitmap_extension", pool.key().as_ref()],
+        bump, seeds::program = RAYDIUM_CLMM_DEVNET)]
+    pub bitmap: UncheckedAccount<'info>,
+    pub rent: Sysvar<'info, Rent>,
+    pub system_program: Program<'info, System>,
+    pub token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub token_2022_program: Program<'info, Token2022>,
+    /// CHECK: The address and executable flag identify Raydium CLMM on Devnet.
+    #[account(address = RAYDIUM_CLMM_DEVNET, executable)]
+    pub clmm_program: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct ManagePosition<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(mut, has_one = admin, has_one = asset_mint, has_one = reserve,
+        seeds = [b"vault", vault.admin.as_ref(), asset_mint.key().as_ref()], bump = vault.bump)]
+    pub vault: Account<'info, VaultState>,
+    #[account(mut, has_one = vault, has_one = quote_mint, has_one = quote_reserve, has_one = pool,
+        seeds = [b"pair", vault.key().as_ref()], bump)]
+    pub pair: Account<'info, PairState>,
+    #[account(mut, has_one = pair, has_one = personal_position, has_one = nft_mint, has_one = nft_account,
+        seeds = [b"position", pair.key().as_ref()], bump)]
+    pub position_record: Account<'info, PositionRecord>,
+    pub asset_mint: Account<'info, Mint>,
+    pub quote_mint: Account<'info, Mint>,
+    #[account(mut, token::mint = asset_mint, token::authority = vault)]
+    pub reserve: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = quote_mint, token::authority = vault)]
+    pub quote_reserve: Box<Account<'info, TokenAccount>>,
+    /// CHECK: Bound to the pair and checked by Raydium.
+    #[account(mut, owner = RAYDIUM_CLMM_DEVNET)]
+    pub pool: UncheckedAccount<'info>,
+    #[account(mut, token::authority = pool)]
+    pub pool_first: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::authority = pool)]
+    pub pool_second: Box<Account<'info, TokenAccount>>,
+    /// CHECK: Bound to the stored record and owned by Token-2022.
+    #[account(mut, owner = Token2022::id())]
+    pub nft_mint: UncheckedAccount<'info>,
+    /// CHECK: Bound to the record. Raydium checks the Vault's NFT ownership.
+    #[account(mut, owner = Token2022::id())]
+    pub nft_account: UncheckedAccount<'info>,
+    /// CHECK: Bound to the record. The helper reads the Raydium position layout.
+    #[account(mut, owner = RAYDIUM_CLMM_DEVNET)]
+    pub personal_position: UncheckedAccount<'info>,
+    /// CHECK: Raydium validates the protocol position account.
+    #[account(mut)]
+    pub protocol_position: UncheckedAccount<'info>,
+    /// CHECK: Raydium checks the tick array address and range.
+    #[account(mut)]
+    pub lower_tick_array: UncheckedAccount<'info>,
+    /// CHECK: Raydium checks the tick array address and range.
+    #[account(mut)]
+    pub upper_tick_array: UncheckedAccount<'info>,
+    /// CHECK: Canonical Raydium tick bitmap extension for the selected pool.
+    #[account(mut, owner = RAYDIUM_CLMM_DEVNET,
+        seeds = [b"pool_tick_array_bitmap_extension", pool.key().as_ref()],
+        bump, seeds::program = RAYDIUM_CLMM_DEVNET)]
+    pub bitmap: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+    pub token_program: Program<'info, Token>,
+    pub token_2022_program: Program<'info, Token2022>,
+    /// CHECK: Address and executable flag identify the SPL Memo program.
+    #[account(address = MEMO_PROGRAM, executable)]
+    pub memo_program: UncheckedAccount<'info>,
+    /// CHECK: The address and executable flag identify Raydium CLMM on Devnet.
+    #[account(address = RAYDIUM_CLMM_DEVNET, executable)]
+    pub clmm_program: UncheckedAccount<'info>,
+}
+
+#[inline(never)]
+fn decrease_position<'info>(
+    a: &ManagePosition<'info>,
+    liquidity: u128,
+    min_asset: u64,
+    min_quote: u64,
+) -> Result<()> {
+    let asset_first = a.pool_first.mint == a.asset_mint.key();
+    let (first, second, mint_first, mint_second, min_first, min_second) = if asset_first {
+        (&a.reserve, &a.quote_reserve, &a.asset_mint, &a.quote_mint, min_asset, min_quote)
+    } else {
+        (&a.quote_reserve, &a.reserve, &a.quote_mint, &a.asset_mint, min_quote, min_asset)
+    };
+    require_keys_eq!(a.pool_first.mint, mint_first.key(), VaultError::WrongSwapMint);
+    require_keys_eq!(a.pool_second.mint, mint_second.key(), VaultError::WrongSwapMint);
+    let mut metas = Vec::with_capacity(17);
+    let mut infos = Vec::with_capacity(18);
+    let mut push = |info: AccountInfo<'info>, writable, signer| {
+        metas.push(AccountMeta { pubkey: *info.key, is_writable: writable, is_signer: signer });
+        infos.push(info);
+    };
+    push(a.vault.to_account_info(), false, true);
+    push(a.nft_account.to_account_info(), false, false);
+    push(a.personal_position.to_account_info(), true, false);
+    push(a.pool.to_account_info(), true, false);
+    push(a.protocol_position.to_account_info(), true, false);
+    push(a.pool_first.to_account_info(), true, false);
+    push(a.pool_second.to_account_info(), true, false);
+    push(a.lower_tick_array.to_account_info(), true, false);
+    push(a.upper_tick_array.to_account_info(), true, false);
+    push(first.to_account_info(), true, false);
+    push(second.to_account_info(), true, false);
+    push(a.token_program.to_account_info(), false, false);
+    push(a.token_2022_program.to_account_info(), false, false);
+    push(a.memo_program.to_account_info(), false, false);
+    push(mint_first.to_account_info(), false, false);
+    push(mint_second.to_account_info(), false, false);
+    push(a.bitmap.to_account_info(), true, false);
+    infos.push(a.clmm_program.to_account_info());
+
+    let mut data = Vec::with_capacity(40);
+    data.extend_from_slice(&[58, 127, 188, 62, 79, 82, 196, 96]);
+    data.extend_from_slice(&liquidity.to_le_bytes());
+    data.extend_from_slice(&min_first.to_le_bytes());
+    data.extend_from_slice(&min_second.to_le_bytes());
+    let v = &a.vault;
+    let seeds: &[&[u8]] = &[b"vault", v.admin.as_ref(), v.asset_mint.as_ref(), &[v.bump]];
+    invoke_signed(
+        &Instruction { program_id: RAYDIUM_CLMM_DEVNET, accounts: metas, data },
+        &infos,
+        &[seeds],
+    )?;
+    Ok(())
+}
+
+#[inline(never)]
+fn close_raydium_position(a: &ManagePosition<'_>) -> Result<()> {
+    let v = &a.vault;
+    let seeds: &[&[u8]] = &[b"vault", v.admin.as_ref(), v.asset_mint.as_ref(), &[v.bump]];
+    let instruction = Instruction {
+        program_id: RAYDIUM_CLMM_DEVNET,
+        accounts: vec![
+            AccountMeta::new(v.key(), true),
+            AccountMeta::new(a.nft_mint.key(), false),
+            AccountMeta::new(a.nft_account.key(), false),
+            AccountMeta::new(a.personal_position.key(), false),
+            AccountMeta::new_readonly(a.system_program.key(), false),
+            AccountMeta::new_readonly(a.token_2022_program.key(), false),
+        ],
+        data: vec![123, 134, 81, 0, 49, 68, 98, 98],
+    };
+    invoke_signed(
+        &instruction,
+        &[
+            v.to_account_info(), a.nft_mint.to_account_info(), a.nft_account.to_account_info(),
+            a.personal_position.to_account_info(), a.system_program.to_account_info(),
+            a.token_2022_program.to_account_info(), a.clmm_program.to_account_info(),
+        ],
+        &[seeds],
+    )?;
+    Ok(())
 }
