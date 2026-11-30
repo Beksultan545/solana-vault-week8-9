@@ -149,6 +149,10 @@ pub fn swap<'a, 'b, 'c: 'info, 'info>(
         amount_in
     };
     require!(amount_in > 0, VaultError::ZeroAmount);
+    require!(min_amount_out > 0, VaultError::SwapMinimumRequired);
+
+    let balance_a_before = ctx.accounts.vault_token_account.amount;
+    let balance_b_before = ctx.accounts.vault_token_account_b.amount;
 
     let vault = &ctx.accounts.vault_state;
     let (input_mint, output_mint) = if a_to_b {
@@ -203,7 +207,31 @@ pub fn swap<'a, 'b, 'c: 'info, 'info>(
     // Деньги vault теперь не только в TOKEN_A → deposit/withdraw на паузе до sync_vault
     ctx.accounts.vault_state.in_market = true;
 
-    msg!("Swap: {} in (a_to_b={}), min_out={}", amount_in, a_to_b, min_amount_out);
+    ctx.accounts.vault_token_account.reload()?;
+    ctx.accounts.vault_token_account_b.reload()?;
+    let balance_a_after = ctx.accounts.vault_token_account.amount;
+    let balance_b_after = ctx.accounts.vault_token_account_b.amount;
+    let (input_spent, output_received) = if a_to_b {
+        (
+            checked_delta(balance_a_before, balance_a_after)?,
+            checked_delta(balance_b_after, balance_b_before)?,
+        )
+    } else {
+        (
+            checked_delta(balance_b_before, balance_b_after)?,
+            checked_delta(balance_a_after, balance_a_before)?,
+        )
+    };
+    require!(input_spent > 0 && input_spent <= amount_in, VaultError::UnexpectedBalanceChange);
+    require_gte!(output_received, min_amount_out, VaultError::UnexpectedBalanceChange);
+    emit!(SwapSettled {
+        vault: ctx.accounts.vault_state.key(),
+        pool: ctx.accounts.pool_state.key(),
+        a_to_b,
+        input_spent,
+        minimum_output: min_amount_out,
+        output_received,
+    });
     Ok(())
 }
 
@@ -308,6 +336,9 @@ pub fn open_position<'a, 'b, 'c: 'info, 'info>(
         (&ctx.accounts.vault_token_account_b, &ctx.accounts.vault_token_account)
     };
 
+    let a_before = ctx.accounts.vault_token_account.amount;
+    let b_before = ctx.accounts.vault_token_account_b.amount;
+
     // Raydium списывает токены от имени payer (админа). Токены лежат у vault PDA,
     // поэтому на время вызова разрешаем админу потратить не больше amount_*_max.
     vault_signer!(signer, ctx.accounts.vault_state);
@@ -380,12 +411,17 @@ pub fn open_position<'a, 'b, 'c: 'info, 'info>(
     vault.position_nft_mint = ctx.accounts.position_nft_mint.key();
     vault.in_market = true;
 
-    msg!(
-        "Position opened: ticks [{}, {}], nft={}",
-        tick_lower_index,
-        tick_upper_index,
-        vault.position_nft_mint
-    );
+    ctx.accounts.vault_token_account.reload()?;
+    ctx.accounts.vault_token_account_b.reload()?;
+    emit!(PositionOpened {
+        vault: vault.key(),
+        pool: ctx.accounts.pool_state.key(),
+        position_nft: vault.position_nft_mint,
+        tick_lower: tick_lower_index,
+        tick_upper: tick_upper_index,
+        token_a_spent: checked_delta(a_before, ctx.accounts.vault_token_account.amount)?,
+        token_b_spent: checked_delta(b_before, ctx.accounts.vault_token_account_b.amount)?,
+    });
     Ok(())
 }
 
@@ -510,8 +546,17 @@ fn decrease_liquidity<'info>(
 pub fn collect_fees<'a, 'b, 'c: 'info, 'info>(
     ctx: Context<'a, 'b, 'c, 'info, VaultPosition<'info>>,
 ) -> Result<()> {
+    let a_before = ctx.accounts.vault_token_account.amount;
+    let b_before = ctx.accounts.vault_token_account_b.amount;
     decrease_liquidity(&ctx.accounts, ctx.remaining_accounts, 0, 0, 0)?;
-    msg!("Fees collected");
+    ctx.accounts.vault_token_account.reload()?;
+    ctx.accounts.vault_token_account_b.reload()?;
+    emit!(PositionFeesReceived {
+        vault: ctx.accounts.vault_state.key(),
+        position_nft: ctx.accounts.position_nft_mint.key(),
+        token_a_received: checked_delta(ctx.accounts.vault_token_account.amount, a_before)?,
+        token_b_received: checked_delta(ctx.accounts.vault_token_account_b.amount, b_before)?,
+    });
     Ok(())
 }
 
@@ -523,6 +568,8 @@ pub fn close_position<'a, 'b, 'c: 'info, 'info>(
     amount_1_min: u64,
 ) -> Result<()> {
     let liquidity = ctx.accounts.personal_position.liquidity;
+    let a_before = ctx.accounts.vault_token_account.amount;
+    let b_before = ctx.accounts.vault_token_account_b.amount;
     // Даже при нулевой ликвидности вызываем decrease: он заберёт остаток комиссий
     decrease_liquidity(&ctx.accounts, ctx.remaining_accounts, liquidity, amount_0_min, amount_1_min)?;
 
@@ -556,7 +603,16 @@ pub fn close_position<'a, 'b, 'c: 'info, 'info>(
         **ctx.accounts.admin.to_account_info().try_borrow_mut_lamports()? += extra;
     }
 
-    msg!("Position closed: liquidity={}, rent returned to admin={}", liquidity, extra);
+    ctx.accounts.vault_token_account.reload()?;
+    ctx.accounts.vault_token_account_b.reload()?;
+    emit!(PositionClosed {
+        vault: ctx.accounts.vault_state.key(),
+        position_nft: ctx.accounts.position_nft_mint.key(),
+        liquidity_removed: liquidity,
+        token_a_received: checked_delta(ctx.accounts.vault_token_account.amount, a_before)?,
+        token_b_received: checked_delta(ctx.accounts.vault_token_account_b.amount, b_before)?,
+        rent_returned: extra,
+    });
     Ok(())
 }
 
@@ -593,4 +649,47 @@ pub fn sync_vault(ctx: Context<SyncVault>) -> Result<()> {
 
     msg!("Vault synced: total_tokens {} -> {}", before, vault.total_tokens);
     Ok(())
+}
+
+#[event]
+pub struct SwapSettled {
+    pub vault: Pubkey,
+    pub pool: Pubkey,
+    pub a_to_b: bool,
+    pub input_spent: u64,
+    pub minimum_output: u64,
+    pub output_received: u64,
+}
+
+fn checked_delta(high: u64, low: u64) -> Result<u64> {
+    high.checked_sub(low).ok_or_else(|| error!(VaultError::UnexpectedBalanceChange))
+}
+
+#[event]
+pub struct PositionOpened {
+    pub vault: Pubkey,
+    pub pool: Pubkey,
+    pub position_nft: Pubkey,
+    pub tick_lower: i32,
+    pub tick_upper: i32,
+    pub token_a_spent: u64,
+    pub token_b_spent: u64,
+}
+
+#[event]
+pub struct PositionFeesReceived {
+    pub vault: Pubkey,
+    pub position_nft: Pubkey,
+    pub token_a_received: u64,
+    pub token_b_received: u64,
+}
+
+#[event]
+pub struct PositionClosed {
+    pub vault: Pubkey,
+    pub position_nft: Pubkey,
+    pub liquidity_removed: u128,
+    pub token_a_received: u64,
+    pub token_b_received: u64,
+    pub rent_returned: u64,
 }
