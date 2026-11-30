@@ -29,3 +29,16 @@ Anchor жобасы оқытушының бастапқы репозиторий
 - Жергілікті сынақта қойма балансы 120 токен және үлес саны 100 болғанда, 12 токенге 10 share берілді.
 
 [Депозит транзакциясы](https://explorer.solana.com/tx/57MSWFTjwfkUXsF16fzcFveMX1wZjoMnMmBeTA7Hv3quyhJkmpom26tYgE5iDJtVSeMgxtrSbqhneXQ1FzCgM7oQ?cluster=devnet) · [Бағдарламаны жаңарту транзакциясы](https://explorer.solana.com/tx/4gWCQyBVk4qhtEUzxGwNQReJTyfJPj3M2ZmowsFqyqjf3r88xzDj6xDoeZbqwjkxVwSZF5hQd3m1Ciigonv54MAN?cluster=devnet)
+
+## 10-апта — Токен шығару
+
+`withdraw(shares, min_tokens)` берілген үлесті күйдіріп, оған тиесілі токенді қоймадан қайтарады. Шығатын сома қойма балансын қайтарылатын үлеске көбейтіп, айналымдағы үлес санына бөлу арқылы есептеледі. Сома `min_tokens` шегінен төмен болса, операция тоқтайды.
+
+Devnet сынағында 4 үлес қайтарылды. Әмиянға 4 токен түсті. Қоймада 6 токен, әмиянда 6 үлес қалды.
+
+Explorer-дегі ішкі нұсқаулар:
+
+- `burn` — пайдаланушы өз әмиянындағы 4 үлесті күйдіруге қол қояды.
+- `transferChecked` — бағдарлама қойма PDA-сының атынан 4 токенді пайдаланушыға аударады.
+
+[Шығару транзакциясы](https://explorer.solana.com/tx/wiAckKryxWTh6wFPSWmjYYFkmrV3ebYM3QmT5oh6bnub81JSbaHr8Q9utgx16tNXbebGPi2BDDVTAq7J5priSrH?cluster=devnet) · [Бағдарламаны жаңарту](https://explorer.solana.com/tx/2cVUH5fMeZW15Eh2cnNzCmkrZc5Te95M8Wihnj8GmfSP56qqZHbDeYwsFhDFH7zHBjN7ERHp5WVB5v8kPvdCpuNi?cluster=devnet)

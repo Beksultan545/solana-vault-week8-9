@@ -1,5 +1,5 @@
 use anchor_lang::prelude::*;
-use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, TransferChecked};
+use anchor_spl::token::{self, Burn, Mint, MintTo, Token, TokenAccount, TransferChecked};
 
 declare_id!("9wLovZn9u7zSX7cfXKwQNae5VcHz1vs3hUr3kvwMgeRa");
 
@@ -32,17 +32,17 @@ pub mod simple_vault {
     }
 
     pub fn deposit(ctx: Context<Deposit>, amount: u64, min_shares: u64) -> Result<()> {
-        require!(amount > 0, DepositError::ZeroAmount);
+        require!(amount > 0, VaultError::ZeroAmount);
         let accounts = ctx.accounts;
         let reserves = accounts.reserve.amount;
         let supply = accounts.share_mint.supply;
         let shares = match (reserves, supply) {
             (_, 0) => amount,
-            (0, _) => return err!(DepositError::EmptyReserve),
+            (0, _) => return err!(VaultError::EmptyReserve),
             _ => u64::try_from(u128::from(amount) * u128::from(supply) / u128::from(reserves))
-                .map_err(|_| error!(DepositError::Overflow))?,
+                .map_err(|_| error!(VaultError::Overflow))?,
         };
-        require!(shares > 0 && shares >= min_shares, DepositError::InsufficientShares);
+        require!(shares > 0 && shares >= min_shares, VaultError::InsufficientShares);
 
         let total_tokens = add(reserves, amount)?;
         let total_shares = add(supply, shares)?;
@@ -76,6 +76,49 @@ pub mod simple_vault {
         accounts.vault.total_shares = total_shares;
         accounts.card.tokens_deposited = deposited;
         accounts.card.shares_received = received;
+        Ok(())
+    }
+
+    pub fn withdraw(ctx: Context<Withdraw>, shares: u64, min_tokens: u64) -> Result<()> {
+        require!(shares > 0, VaultError::ZeroShares);
+        let accounts = ctx.accounts;
+        let supply = accounts.share_mint.supply;
+        require!(
+            shares <= supply && shares <= accounts.user_shares.amount,
+            VaultError::NotEnoughSharesToWithdraw
+        );
+
+        let balance = accounts.reserve.amount;
+        // shares <= supply, so the result fits in u64 and cannot exceed balance.
+        let tokens = (u128::from(shares) * u128::from(balance) / u128::from(supply)) as u64;
+        require!(tokens > 0 && tokens >= min_tokens, VaultError::MinimumNotMet);
+
+        let token_program = accounts.token_program.to_account_info();
+        token::burn(
+            CpiContext::new(token_program.clone(), Burn {
+                mint: accounts.share_mint.to_account_info(),
+                from: accounts.user_shares.to_account_info(),
+                authority: accounts.user.to_account_info(),
+            }),
+            shares,
+        )?;
+
+        let vault = &accounts.vault;
+        let bump = [vault.bump];
+        let seeds: &[&[u8]] = &[b"vault", vault.admin.as_ref(), vault.asset_mint.as_ref(), &bump];
+        token::transfer_checked(
+            CpiContext::new_with_signer(token_program, TransferChecked {
+                from: accounts.reserve.to_account_info(),
+                to: accounts.user_tokens.to_account_info(),
+                mint: accounts.asset_mint.to_account_info(),
+                authority: vault.to_account_info(),
+            }, &[seeds]),
+            tokens,
+            accounts.asset_mint.decimals,
+        )?;
+
+        accounts.vault.total_tokens = balance - tokens;
+        accounts.vault.total_shares = supply - shares;
         Ok(())
     }
 }
@@ -166,7 +209,7 @@ pub struct UserCard {
 }
 
 fn add(left: u64, right: u64) -> Result<u64> {
-    left.checked_add(right).ok_or_else(|| error!(DepositError::Overflow))
+    left.checked_add(right).ok_or_else(|| error!(VaultError::Overflow))
 }
 
 #[derive(Accounts)]
@@ -194,7 +237,7 @@ pub struct Deposit<'info> {
 }
 
 #[error_code]
-pub enum DepositError {
+pub enum VaultError {
     #[msg("Deposit amount must be positive")]
     ZeroAmount,
     #[msg("Outstanding shares have no assets in reserve")]
@@ -203,4 +246,29 @@ pub enum DepositError {
     InsufficientShares,
     #[msg("Amount exceeds the supported range")]
     Overflow,
+    #[msg("Withdrawal shares must be positive")]
+    ZeroShares,
+    #[msg("Not enough shares to withdraw")]
+    NotEnoughSharesToWithdraw,
+    #[msg("Withdrawal does not meet the token minimum")]
+    MinimumNotMet,
+}
+
+#[derive(Accounts)]
+pub struct Withdraw<'info> {
+    pub user: Signer<'info>,
+    pub asset_mint: Account<'info, Mint>,
+
+    #[account(mut, has_one = asset_mint, has_one = reserve, has_one = share_mint,
+        seeds = [b"vault", vault.admin.as_ref(), asset_mint.key().as_ref()], bump = vault.bump)]
+    pub vault: Account<'info, VaultState>,
+    #[account(mut, token::mint = asset_mint, token::authority = vault)]
+    pub reserve: Account<'info, TokenAccount>,
+    #[account(mut, mint::authority = vault)]
+    pub share_mint: Account<'info, Mint>,
+    #[account(mut, token::mint = asset_mint, token::authority = user)]
+    pub user_tokens: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = share_mint, token::authority = user)]
+    pub user_shares: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
 }
