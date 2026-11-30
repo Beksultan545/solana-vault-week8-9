@@ -1,106 +1,97 @@
-# Liquidity Vault — 8-апта
+# Liquidity Vault (Solana, Devnet)
 
-Anchor жобасы оқытушының бастапқы репозиторийі негізінде ашылды. Қойма мен пайдаланушы карточкасының логикасын қайта жазуға Codex көмегі қолданылды.
+Оқу жобасы: Solana бағдарламасы токендерді ортақ Vault-та жинайды, әкімші оларды Raydium CLMM пулында жұмыс істетеді. Пайдаланушы салған токеніне share-токен алады және кез келген уақытта өз үлесін шығара алады.
 
-`initialize_vault` қабылданатын токенге қойма ашады. Қойма адресі әкімші мен токен mint-інен есептеледі. Екі әкімші бір токен үшін екі бөлек қойма аша алады. `create_user_card` әр қоймада әр пайдаланушыға бір карточка ашады.
+> Тек Devnet. Нақты қаражат қолданылмайды.
 
-| Аккаунт | PDA есептеу үшін қолданылатын мәндер | Қызметі |
-| --- | --- | --- |
-| [VaultState](https://explorer.solana.com/address/3JFxgMBnD95HxZif9xR1DQM6EZ2Ve7BcWs2y2paD9kit?cluster=devnet) | `vault`, әкімші, қабылданатын mint | Қойманың баптаулары мен жалпы есепті сақтайды |
-| [Reserve](https://explorer.solana.com/address/6bF2XJy6XgUuo3eYCDKp9ubJk5m4jb42i5aWeWaEMEbf?cluster=devnet) | `reserve`, қойма | Қойма PDA-сы басқаратын токен аккаунты |
-| [Share Mint](https://explorer.solana.com/address/9tBEX46qBA1PYJdwsFfVPPxL8kC9sq5CxsikoxixKDQy?cluster=devnet) | `shares`, қойма | Үлес шығару құқығы қойма PDA-сына берілген. Дәлдігі қабылданатын токеннен алынады |
-| [UserCard](https://explorer.solana.com/address/BQrYekWWyfv5fXpetoBrc32cFkd4oLTgwK4VVQAN5aoB?cluster=devnet) | `card`, қойма, пайдаланушы | Пайдаланушының осы қоймадағы жеке есебі |
+## Не істейді
 
-## Тексеру
+**Пайдаланушы:**
+- Phantom әмиянын қосады, өз TOKEN_A балансы мен Vault үлесін көреді.
+- Токенді Vault-қа салады, share-токен алады.
+- Share-токенін қайтарып, өз үлесін алады.
 
-- Жергілікті сынақта екі әкімші бір токенге әртүрлі қойма ашты. Бір пайдаланушыға бір қоймада екінші карточка ашу қабылданбады. Нәтиже — `WEEK 8 LOCALNET PASS`.
-- Devnet-те тест mint-і, қойма және карточка бір транзакцияда құрылды. Нәтиже — `WEEK 8 DEVNET PASS`.
+**Әкімші (тек Vault әкімшісінің әмияны):**
+- Raydium пулында айырбас (swap) жасайды.
+- Позиция ашады (диапазон ағымдағы тикке қарай есептеледі).
+- Позициядан жиналған комиссияны алады.
+- Позицияны жабады.
 
-[Devnet бағдарламасы](https://explorer.solana.com/address/9wLovZn9u7zSX7cfXKwQNae5VcHz1vs3hUr3kvwMgeRa?cluster=devnet) · [Тест токенінің mint-і](https://explorer.solana.com/address/EuTL9X7yy9Vk8a3r65iQMoxoayccV9issVu22onjBrqA?cluster=devnet) · [Аккаунттар ашылған транзакция](https://explorer.solana.com/tx/TdHXZUiTZmYLxDZxcNW8a9uPpjoQimM84oLcKr246rvBBkMLGDodBUShg64panyu4VwYETjnFA5Exh7PmwxFkML?cluster=devnet)
+Әр әкімші әрекеті алдымен Devnet-те симуляцияланады, сәтті болса Phantom растауды сұрайды. Swap пен жабу үшін минимум (slippage қорғанысы) симуляциядан есептеліп, 1% қормен қойылады. Транзакциядан кейін Explorer сілтемесі шығады.
 
-## 9-апта — Депозит және үлес
+## Адрестер (Devnet)
 
-`deposit(amount, min_shares)` токенді қоймаға өткізеді және пайдаланушыға үлес шығарады.
-Алғашқы салым 1:1 есептеледі. Кейінгі салымда үлес мөлшері қоймадағы нақты токен балансы мен айналымдағы үлес санына байланысты.
-Нөлдік салым және `min_shares` шегінен төмен нәтиже қабылданбайды.
+| Не | Адрес |
+|---|---|
+| Vault бағдарламасы | `9wLovZn9u7zSX7cfXKwQNae5VcHz1vs3hUr3kvwMgeRa` |
+| Негізгі Vault (Raydium) | `3JFxgMBnD95HxZif9xR1DQM6EZ2Ve7BcWs2y2paD9kit` |
+| Демо Vault | `seVvaVaxCu5P3T89SbHdT2Yv9CKGMmd6qnK2HgiKF74` |
+| Әкімші | `8qsMMfKDkL8RCctcKzbACruny3X48eP8qtBX2uVgopWU` |
+| Демо пайдаланушы | `7tyxoGKDMTrArKEtUVvUe3fpfv6o3oKKSoWUaC6E9kS2` |
+| Raydium CLMM бағдарламасы | `DRayAUgENGQBKVaX8owNhgzkEDyoHTGVEGHVJT1E9pfH` |
 
-- Devnet-те 10 тест токені салынды. Қойма балансы 10 токенге жетті, ал әмиянға 10 share түсті.
-- Explorer-дегі `transferChecked` токеннің қоймаға өткенін, `mintTo` үлестің шығарылғанын көрсетеді.
-- Жергілікті сынақта қойма балансы 120 токен және үлес саны 100 болғанда, 12 токенге 10 share берілді.
+Демо Vault жеке сынақ токенімен жасалған (mint адресі `app-own/src/demo-config.json` ішінде). Негізгі Vault-тағы Raydium позициясы ашық болғанда салу/шығару жабық, сондықтан салу мен шығаруды бөлек демо Vault-та көрсетеміз.
 
-[Депозит транзакциясы](https://explorer.solana.com/tx/57MSWFTjwfkUXsF16fzcFveMX1wZjoMnMmBeTA7Hv3quyhJkmpom26tYgE5iDJtVSeMgxtrSbqhneXQ1FzCgM7oQ?cluster=devnet) · [Бағдарламаны жаңарту транзакциясы](https://explorer.solana.com/tx/4gWCQyBVk4qhtEUzxGwNQReJTyfJPj3M2ZmowsFqyqjf3r88xzDj6xDoeZbqwjkxVwSZF5hQd3m1Ciigonv54MAN?cluster=devnet)
+## Аккаунттар схемасы
 
-## 10-апта — Токен шығару
+Барлығы PDA, бағдарлама ғана иелік етеді:
 
-`withdraw(shares, min_tokens)` берілген үлесті күйдіріп, оған тиесілі токенді қоймадан қайтарады. Шығатын сома қойма балансын қайтарылатын үлеске көбейтіп, айналымдағы үлес санына бөлу арқылы есептеледі. Сома `min_tokens` шегінен төмен болса, операция тоқтайды.
+| Аккаунт | Seeds | Не сақтайды |
+|---|---|---|
+| `vault` | `"vault"`, admin, assetMint | Баптаулар: әкімші, токен, share-токен, жалпы сома |
+| `reserve` | `"reserve"`, vault | TOKEN_A сақтайтын токен аккаунты |
+| `shareMint` | `"shares"`, vault | Share-токен mint (бағдарлама ғана шығарады) |
+| `card` | `"card"`, vault, user | Пайдаланушының карточкасы (қанша салғаны) |
+| `pair` | — | Raydium жұбы: пул, TOKEN_B, quoteReserve |
+| `positionRecord` | — | Ашық позиция: диапазон, NFT, personalPosition |
 
-Devnet сынағында 4 үлес қайтарылды. Әмиянға 4 токен түсті. Қоймада 6 токен, әмиянда 6 үлес қалды.
+Share есептеу: бірінші салушыға салған мөлшеріне тең; кейінгіге `салым × барлық share ÷ резерв`. Шығару: `share × резерв ÷ барлық share`.
 
-Explorer-дегі ішкі нұсқаулар:
+Ашық позиция кезінде салу/шығару жабық (қаражат нарықта). Swap тек позиция жабық кезде жұмыс істейді. Әкімші сценарийі: **комиссия жинау → жабу → айырбас → позиция ашу**.
 
-- `burn` — пайдаланушы өз әмиянындағы 4 үлесті күйдіруге қол қояды.
-- `transferChecked` — бағдарлама қойма PDA-сының атынан 4 токенді пайдаланушыға аударады.
+## Транзакциялар (Explorer, Devnet)
 
-[Шығару транзакциясы](https://explorer.solana.com/tx/wiAckKryxWTh6wFPSWmjYYFkmrV3ebYM3QmT5oh6bnub81JSbaHr8Q9utgx16tNXbebGPi2BDDVTAq7J5priSrH?cluster=devnet) · [Бағдарламаны жаңарту](https://explorer.solana.com/tx/2cVUH5fMeZW15Eh2cnNzCmkrZc5Te95M8Wihnj8GmfSP56qqZHbDeYwsFhDFH7zHBjN7ERHp5WVB5v8kPvdCpuNi?cluster=devnet)
+| Әрекет | Сілтеме |
+|---|---|
+| Демо Vault дайындау | [3tH563…LBX7C](https://explorer.solana.com/tx/3tH563nEEosL4xmyBFfqPVhLsFmjf58cGuhy8PTtvbkVeRkubZMasnZ5a9MCQnLxMiMHqfYfH2duEf27dC7LBFHx?cluster=devnet) |
+| Салу | [4jUQv2…dsY6W](https://explorer.solana.com/tx/4jUQv2yQcp6w9eAgp4EuezTooue2XfL8CXXcziSxiA7aHR5xEdV7rN3SyiEuUQvP5xooh4tVAkk1dN13jSEdsY6W?cluster=devnet) |
+| Шығару | [5akr21…Jvwtvt](https://explorer.solana.com/tx/5akr21FNqhH5UfVBqafev2GZmYMKcypepdSuWW324JkigDmTSqGQ92ZsgxsKJv1UFKaQTZSDeLCTdATcQLJvwtvt?cluster=devnet) |
+| Айырбас (swap) | [4Dmhk6…EUFtTs](https://explorer.solana.com/tx/4Dmhk679cUZtTXGBnZnfaj7zhgrEjHjHezK166eRu9FkgbJyZutjyvrnQGw1UBWjUUS3YxWg5b9nruqpnvEUFtTs?cluster=devnet) |
+| Комиссия жинау | TODO: сілтеме (`2S8WvCaL…` немесе `5uK6U4oL…`) |
+| Позицияны жабу | TODO: сілтеме |
+| Позиция ашу | TODO: сілтеме |
 
-## 11-апта — Raydium CLMM пулы
+Ағымдағы белсенді позиция диапазоны (тик): 120 → 300.
 
-9-аптадағы тест токенін `TOKEN_A` ретінде қолдандым және екінші тест токенін (`TOKEN_B`) жасадым. `scripts/create-own-pool.cjs` Raydium SDK арқылы Devnet пулын ашады. Пулдың комиссиясы — 0,25%, тик қадамы — 60.
+## Іске қосу
 
-| Дерек | Мәні |
-| --- | --- |
-| TOKEN_A | [EuTL9X…BrqA](https://explorer.solana.com/address/EuTL9X7yy9Vk8a3r65iQMoxoayccV9issVu22onjBrqA?cluster=devnet) |
-| TOKEN_B | [2XrRVC…xHm](https://explorer.solana.com/address/2XrRVCcJn9D4LusecfYu1ogrCJT1vhxkCZBytFVF3xHm?cluster=devnet) |
-| Бастапқы баға | 1 TOKEN_B = 1 TOKEN_A |
-| Позиция диапазоны | 0.94743466–1.05548175 TOKEN_A / TOKEN_B |
-| Тиктер | −540…540 |
-| Нақты салынған мөлшер | 20 TOKEN_A және 20 TOKEN_B |
+Керек: Node.js 18+, Phantom (Devnet режимінде).
 
-Позицияны өзімнің тест әмиянымнан аштым. Бағаға екі жаққа да қозғалу үшін шамамен 5% орын қалдырдым. Шектерді пулдың тик қадамына сәйкестендірдім.
+```bash
+cd app-own
+npm install
+npm run dev
+```
 
-- [Raydium пулы](https://explorer.solana.com/address/2H18bE642Bonw1hbPX1HNfWotRzygVZwcPgtUgVzBGrv?cluster=devnet)
-- [Пулды ашу транзакциясы](https://explorer.solana.com/tx/4V4JsrVhULSqyn9dkEJpS5uMood7wCxfuNJGBz5dykCKLeYLsZEdPc44Rh3YtUgbtQJ2Mgc17BsgfKbjYPY8FKLk?cluster=devnet)
-- [Позиция аккаунты](https://explorer.solana.com/address/24CeZFaw3aZ3tdtp4JpEPEP9ehQqyt9vSjiVuhpFa1jw?cluster=devnet)
-- [Позицияны ашу транзакциясы](https://explorer.solana.com/tx/pCzgsmHNdH9VMyd5aGQdJidwkM9vDj6kfj7fTcCvR5ivqohdt6zYprEbDJ1GkK5B7QexFM1N9P9s1BN33wQn8L8?cluster=devnet)
+Сайт: http://localhost:5173/
+- `http://localhost:5173/` — негізгі Raydium Vault және әкімші бөлімі.
+- `http://localhost:5173/?vault=demo` — демо Vault: салу және шығару.
 
-## 12-апта — Vault арқылы Raydium CLMM swap
+Әкімші батырмалары тек Vault әкімшісінің әмияны қосылғанда белсенді болады.
 
-Vault әкімшісі Raydium CLMM бағдарламасын CPI арқылы шақырып, Vault-тегі
-TOKEN_A мен TOKEN_B арасында айырбас жасай алады. Екінші токен бөлек
-`quote_reserve` PDA аккаунтында сақталады. Swap-қа Vault PDA қол қояды.
-Vault қаражаты TOKEN_B-ге ауысқанда депозит пен шығару уақытша тоқтайды.
+Өндіріс build: `npm run build`.
 
-| Devnet тексерісі | Нәтиже |
-| --- | --- |
-| Айырбас | 1 TOKEN_A → 0.98 TOKEN_B |
-| Минималды нәтиже | 0.98 TOKEN_B |
-| Баға, 1 TOKEN_A үшін | 1.000000000000 → 0.997368089882 TOKEN_B |
-| Айырбастан кейін Vault-та | 5 TOKEN_A және 0.98 TOKEN_B |
-| Әдейі тым жоғары минимум | Симуляцияда `TooLittleOutputReceived` |
+## Қауіпсіздік
 
-- [Devnet бағдарламасы](https://explorer.solana.com/address/9wLovZn9u7zSX7cfXKwQNae5VcHz1vs3hUr3kvwMgeRa?cluster=devnet)
-- [Raydium CLMM пулы](https://explorer.solana.com/address/2H18bE642Bonw1hbPX1HNfWotRzygVZwcPgtUgVzBGrv?cluster=devnet)
-- [Сәтті swap транзакциясы](https://explorer.solana.com/tx/5ZRsVELLLWjNm1ZYzVreiwwkX7MJ3BjvUMrxykDrA83U1qTTZ4n5N4kX5iaY6bPaA4637yTkVCW3LXv8EaqhfeWB?cluster=devnet)
+- Репода кілттер, seed-фразалар, `.env` жоқ (`.anchor/` ignore-да).
+- Тек тест әмияндары қолданылады.
 
-Баға есебінің скрипті — \`scripts/quote-own-swap.cjs\`.
-Алғашқы Vault swap-ын тексеру скрипті — \`scripts/test-own-vault-swap.cjs\`.
+## Команда және үлес
 
-## 13-апта — Raydium позициясы және диапазонды ауыстыру
+| Қатысушы | Не істеді |
+|---|---|
+| TODO | TODO |
 
-Vault әкімшісі `open_position`, `collect_fees` және `close_position`
-нұсқаулары арқылы Raydium CLMM позициясын басқарады. Позицияның
-Token-2022 NFT-сі Vault PDA-ға тиесілі. Жабу кезінде токендер Vault
-резервтеріне қайтады. Скрипт жабу алдында симуляция жасап, алынатын
-токендердің минималды мөлшерін есептейді.
+## Ескертпе
 
-| Devnet сынағы | Нәтиже | Explorer |
-| --- | --- | --- |
-| Алғашқы позицияны ашу | Диапазон −240 → 240, өтімділік 4240 | [Транзакция](https://explorer.solana.com/tx/4fQHfauRoqDNWyWoGNUbErKyujxeQq9cc9UJ6F2A1pZoscpkkp2uzZbTKTmvov4a3jksoixBujmfjT5iCJzhfBDM?cluster=devnet) |
-| Комиссия жинау | Vault-қа 0.01 TOKEN_A және 0.01 TOKEN_B түсті, өтімділік 4240 | [Транзакция](https://explorer.solana.com/tx/48f37ghxrZ5wzxh8gEdDroiCS2EAK8AMnDgmX3rt6zvTR5gJmYpkp1ENv9vHTmHk1kJr7cVK91pUC8nQX61xsn1o?cluster=devnet) |
-| Алғашқы позицияны жабу | 0.65 TOKEN_A және 0.35 TOKEN_B қайтты | [Транзакция](https://explorer.solana.com/tx/3VGoHxuMj28PYSBrQdXjSZPC1FPKbcn5YFa79Ekn3XmdnmSLk7unYScJQhtwqiBcj5DJ1SWbRXqkh4zZHQKH8LwA?cluster=devnet) |
-| Тар позицияны ашу | Диапазон 0 → 180, бастапқы тик 72 | [Транзакция](https://explorer.solana.com/tx/493pAXr2WkeH8JCgSLAukJXEeTd4WCQkxjacyKGzhz5h6ye3bBc5MCTY6z4hUVn7n2xTyNQpD3D57eCJNkq85dMe?cluster=devnet) |
-| Диапазоннан шығу | Сынақ айырбасынан кейін тик 195 болды | [Транзакция](https://explorer.solana.com/tx/CK8iTTtXgHqpymvhFXWS3KqKRrYm3iMUwRhyKGKXBxgpNkrG61MMFRR84HE7AdV4x3hFBLRPUZME8AHVRWbWaoi?cluster=devnet) |
-| Ескі позицияны жабу | 0.50 TOKEN_A және 0 TOKEN_B қайтты | [Транзакция](https://explorer.solana.com/tx/5xzfLvBsg3ETRDCmQuQeQyjM5DbVmepLwzjvES2CUqna1yT6DRsNzhinzw1c9ucTbXs9tewZNNW3hKQdBXK6c55E?cluster=devnet) |
-| Жаңа позицияны ашу | Диапазон 120 → 300, ағымдағы тик 195, өтімділік 5802 | [Транзакция](https://explorer.solana.com/tx/23Jk6T5s3pRFWnP7WYwqshgpc92TRhCMEgEeeaLjBUkYdrGVqSjeazK4RPToQXhnfUrec8xNKq4QcU6nMgDrDDvZ?cluster=devnet) |
-
-Devnet тексерулерінің скрипттері `scripts/` папкасында.
+Оқу жобасы. Аудиттен өтпеген, mainnet-те қолдануға болмайды.
