@@ -38,21 +38,21 @@ const limit = [ComputeBudgetProgram.setComputeUnitLimit({ units: 600_000 })];
 const writable = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
 
 async function readMarket(wallet?: BrowserWallet) {
-  if (IS_DEMO || !VAULT_CONFIGURED) throw new Error("Откройте Raydium vault.");
+  if (IS_DEMO || !VAULT_CONFIGURED) throw new Error("Raydium қоймасын аш.");
   await requireDevnet();
   const [state, poolAccount] = await Promise.all([
     getProgram().account.vaultState.fetch(vaultPda),
     connection.getAccountInfo(POOL_ID),
   ]);
   if (wallet && !state.admin.equals(wallet.publicKey)) {
-    throw new Error("Подключите devnet-кошелёк администратора этого vault.");
+    throw new Error("Бұл әрекет үшін қойма әкімшісінің Devnet әмияны қажет.");
   }
-  if (!poolAccount?.owner.equals(clmmProgram)) throw new Error("Пул Raydium CLMM не найден на devnet.");
+  if (!poolAccount?.owner.equals(clmmProgram)) throw new Error("Raydium CLMM пулы Devnet-те табылмады.");
   const pool = PoolInfoLayout.decode(poolAccount.data);
   const aIsMint0 = pool.mintA.equals(TOKEN_MINT);
   const [mintA, mintB] = aIsMint0 ? [pool.mintA, pool.mintB] : [pool.mintB, pool.mintA];
   if (!mintA.equals(state.tokenMint) || !mintB.equals(state.tokenMintB)) {
-    throw new Error("Пара токенов пула и vault не совпадает.");
+    throw new Error("Пул мен қойманың токен жұбы сәйкес келмейді.");
   }
   const [tokenA, tokenB] = await Promise.all([
     getAccount(connection, state.vaultTokenAccount),
@@ -72,6 +72,8 @@ const hasPosition = ({ state }: Market) => !state.positionNftMint.equals(PublicK
 
 export async function loadMarketView() {
   const market = await readMarket();
+  const nft = hasPosition(market) ? market.state.positionNftMint : null;
+  const position = nft ? await readPositionData(nft) : null;
   return {
     balanceA: market.balanceA,
     balanceB: market.balanceB,
@@ -79,7 +81,8 @@ export async function loadMarketView() {
     decimalsB: market.decimalsB,
     tick: market.pool.tickCurrent,
     tickSpacing: market.pool.tickSpacing,
-    nft: hasPosition(market) ? market.state.positionNftMint.toBase58() : null,
+    nft: nft?.toBase58() ?? null,
+    range: position ? { lower: position.tickLower, upper: position.tickUpper } : null,
   };
 }
 
@@ -122,17 +125,21 @@ function positionAccounts(market: Market, wallet: BrowserWallet, nft: PublicKey,
   };
 }
 
-export async function swapVault(wallet: BrowserWallet, text: string, aToB: boolean) {
-  const market = await readMarket(wallet);
-  const { pool, aIsMint0 } = market;
+export type SwapRequest = { text: string; aToB: boolean; toleranceBps: number };
+
+async function estimateSwap(market: Market, { text, aToB, toleranceBps }: SwapRequest) {
+  const { aIsMint0 } = market;
+  if (!Number.isInteger(toleranceBps) || toleranceBps < 0 || toleranceBps > 500) {
+    throw new Error("Ауытқу шегі 0–5% аралығында болуы керек.");
+  }
   const amount = parseAmount(text, aToB ? market.decimalsA : market.decimalsB);
   if (amount <= 0n || amount > (aToB ? market.balanceA : market.balanceB)) {
-    throw new Error("Введите сумму обмена в пределах баланса vault.");
+    throw new Error("Айырбас сомасы қойма балансынан аспасын.");
   }
   const mint0IsInput = aIsMint0 === aToB;
   const raydium = await Raydium.load({
     connection,
-    owner: wallet.publicKey,
+    owner: market.state.admin,
     cluster: "devnet",
     urlConfigs: DEV_API_URLS,
     disableFeatureCheck: true,
@@ -145,13 +152,39 @@ export async function swapVault(wallet: BrowserWallet, text: string, aToB: boole
     tickArrayCache: tickData[POOL_ID.toBase58()],
     amountIn,
     tokenOut: mint0IsInput ? poolInfo.mintB : poolInfo.mintA,
-    slippage: 0.01,
+    slippage: toleranceBps / 10_000,
     epochInfo: await raydium.fetchEpochInfo(),
   });
-  const minimum = quote.amountOut.amount.raw.muln(99).divn(100);
-  if (!quote.allTrade || minimum.isZero()) throw new Error("Пулу не хватает ликвидности для этой суммы.");
-  const remaining = [bitmap, ...quote.remainingAccounts.filter((key) => !key.equals(bitmap))];
-  return getProgram(wallet).methods.swap(amountIn, minimum, aToB)
+  const expected = quote.amountOut.amount.raw;
+  const minimum = expected.muln(10_000 - toleranceBps).divn(10_000);
+  if (!quote.allTrade || minimum.isZero()) throw new Error("Осы сомаға пулдың өтімділігі жеткіліксіз.");
+  return {
+    expected, minimum, amountIn, mint0IsInput, decimals: aToB ? market.decimalsB : market.decimalsA,
+    remaining: [bitmap, ...quote.remainingAccounts.filter((key) => !key.equals(bitmap))],
+  };
+}
+
+export async function quoteVaultSwap(request: SwapRequest) {
+  const quote = await estimateSwap(await readMarket(), request);
+  return {
+    request, measuredAt: Date.now(), decimals: quote.decimals,
+    expected: BigInt(quote.expected.toString()), minimum: BigInt(quote.minimum.toString()),
+  };
+}
+
+export type SwapQuote = Awaited<ReturnType<typeof quoteVaultSwap>>;
+
+export async function swapVault(wallet: BrowserWallet, approved: SwapQuote) {
+  if (Date.now() - approved.measuredAt > 30_000) throw new Error("Баға есебін қайта жаңарт.");
+  const { request } = approved;
+  const market = await readMarket(wallet);
+  const { pool } = market;
+  const { expected, amountIn, mint0IsInput, remaining } = await estimateSwap(market, request);
+  const minimum = new BN(approved.minimum.toString());
+  if (minimum.lten(0) || expected.lt(minimum)) {
+    throw new Error("Пул бағасы өзгерді. Жаңа есепті қарап, айырбасты қайта раста.");
+  }
+  return getProgram(wallet).methods.swap(amountIn, minimum, request.aToB)
     .accountsStrict({
       ...vaultAccounts(market, wallet),
       ammConfig: pool.ammConfig,
@@ -175,18 +208,18 @@ export async function openVaultPosition(
   baseIsA: boolean,
 ) {
   const market = await readMarket(wallet);
-  if (hasPosition(market)) throw new Error("Сначала закройте текущую позицию vault.");
+  if (hasPosition(market)) throw new Error("Алдымен қоймадағы ашық позицияны жап.");
   const { tickSpacing, tickCurrent } = market.pool;
   if (!Number.isSafeInteger(tickLower) || !Number.isSafeInteger(tickUpper) ||
       tickLower < MIN_TICK || tickUpper > MAX_TICK ||
       tickLower % tickSpacing !== 0 || tickUpper % tickSpacing !== 0 ||
       !(tickLower < tickCurrent && tickCurrent < tickUpper)) {
-    throw new Error(`Текущий тик ${tickCurrent} должен быть внутри диапазона, а границы кратны ${tickSpacing}.`);
+    throw new Error(`Ағымдағы ${tickCurrent} тик диапазон ішінде, ал шекаралар ${tickSpacing} қадамына еселі болуы керек.`);
   }
   const maxA = parseAmount(maxAInput, market.decimalsA);
   const maxB = parseAmount(maxBInput, market.decimalsB);
   if (maxA <= 0n || maxB <= 0n || maxA > market.balanceA || maxB > market.balanceB) {
-    throw new Error("Лимиты TOKEN_A и TOKEN_B должны быть больше нуля и в пределах балансов vault.");
+    throw new Error("TOKEN_A және TOKEN_B лимиттері нөлден үлкен болып, қойма балансынан аспауы керек.");
   }
   const nft = Keypair.generate();
   const { accounts, remaining, lowerStart, upperStart } =
@@ -200,22 +233,27 @@ export async function openVaultPosition(
     .remainingAccounts(remaining).preInstructions(limit).signers([nft]).rpc();
 }
 
-async function readPosition(wallet: BrowserWallet) {
-  const market = await readMarket(wallet);
-  if (!hasPosition(market)) throw new Error("У vault нет открытой позиции.");
-  const nft = market.state.positionNftMint;
+async function readPositionData(nft: PublicKey) {
   const [position, owner] = await Promise.all([
     connection.getAccountInfo(getPdaPersonalPositionAddress(clmmProgram, nft).publicKey),
     getAccount(connection, getAssociatedTokenAddressSync(nft, vaultPda, true, tokenProgram2022), "confirmed", tokenProgram2022),
   ]);
   if (!position?.owner.equals(clmmProgram) || !owner.owner.equals(vaultPda) ||
       !owner.mint.equals(nft) || owner.amount !== 1n) {
-    throw new Error("Не удалось подтвердить NFT позиции vault.");
+    throw new Error("Қоймаға тиесілі позиция NFT-і расталмады.");
   }
   const data = PositionInfoLayout.decode(position.data);
   if (!data.poolId.equals(POOL_ID) || !data.nftMint.equals(nft)) {
-    throw new Error("Открытая позиция принадлежит другому пулу.");
+    throw new Error("Ашық позиция басқа пулға тиесілі.");
   }
+  return data;
+}
+
+async function readPosition(wallet: BrowserWallet) {
+  const market = await readMarket(wallet);
+  if (!hasPosition(market)) throw new Error("Қойманың ашық позициясы жоқ.");
+  const nft = market.state.positionNftMint;
+  const data = await readPositionData(nft);
   const { accounts, remaining } = positionAccounts(market, wallet, nft, data.tickLower, data.tickUpper);
   return { market, data, accounts: { ...accounts, memoProgram: MEMO_PROGRAM_ID }, remaining };
 }
@@ -242,7 +280,7 @@ export async function closeVaultPosition(wallet: BrowserWallet) {
 export async function syncVault(wallet: BrowserWallet) {
   const market = await readMarket(wallet);
   if (hasPosition(market) || market.balanceB !== 0n) {
-    throw new Error("Закройте позицию и обменяйте весь TOKEN_B на TOKEN_A.");
+    throw new Error("Позицияны жауып, барлық TOKEN_B-ны TOKEN_A-ға айырбаста.");
   }
   return getProgram(wallet).methods.syncVault().accountsStrict(vaultAccounts(market, wallet)).rpc();
 }

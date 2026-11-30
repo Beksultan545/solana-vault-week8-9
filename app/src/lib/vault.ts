@@ -17,7 +17,7 @@ export const connection = new Connection(RPC_URL, "confirmed");
 let devnetCheck: Promise<void> | undefined;
 export function requireDevnet(): Promise<void> {
   devnetCheck ??= connection.getGenesisHash().then((hash) => {
-    if (hash !== DEVNET_GENESIS) throw new Error("Выберите RPC Solana Devnet.");
+    if (hash !== DEVNET_GENESIS) throw new Error("Solana Devnet RPC желісін таңда.");
   }).catch((error) => {
     devnetCheck = undefined;
     throw error;
@@ -42,8 +42,8 @@ export const cardPda = (user: PublicKey) => cardPdaFor(vaultPda, user);
 // Для чтения подпись не нужна: «кошелёк», который отказывается подписывать
 const readOnlySigner = {
   publicKey: Keypair.generate().publicKey,
-  signTransaction: () => Promise.reject(new Error("Подключите кошелёк")),
-  signAllTransactions: () => Promise.reject(new Error("Подключите кошелёк")),
+  signTransaction: () => Promise.reject(new Error("Әмияныңды қос.")),
+  signAllTransactions: () => Promise.reject(new Error("Әмияныңды қос.")),
 };
 let readOnlyProgram: Program<SimpleVault> | undefined;
 
@@ -59,6 +59,7 @@ export function getProgram(wallet?: BrowserWallet): Program<SimpleVault> {
 export interface VaultView {
   admin: PublicKey;
   decimals: number;
+  shareDecimals: number;
   totalTokens: bigint;
   totalShares: bigint;
   inMarket: boolean;
@@ -73,10 +74,14 @@ export async function loadVault(): Promise<VaultView | null> {
   const program = getProgram();
   const state = await program.account.vaultState.fetchNullable(vaultPda);
   if (!state) return null;
-  const mint = await getMint(connection, TOKEN_MINT);
+  const [mint, shareMint] = await Promise.all([
+    getMint(connection, TOKEN_MINT),
+    getMint(connection, shareMintPda),
+  ]);
   return {
     admin: state.admin,
     decimals: mint.decimals,
+    shareDecimals: shareMint.decimals,
     totalTokens: toBig(state.totalTokens),
     totalShares: toBig(state.totalShares),
     inMarket: state.inMarket,
@@ -111,7 +116,7 @@ export async function loadUser(owner: PublicKey): Promise<UserView> {
 // ─── Действия пользователя ───────────────────────────────────────────────────
 
 async function requireWritableVault() {
-  if (!VAULT_CONFIGURED) throw new Error("Сначала настройте vault.");
+  if (!VAULT_CONFIGURED) throw new Error("Алдымен қойманы баптау керек.");
   await requireDevnet();
 }
 
@@ -136,13 +141,20 @@ function userAccounts(user: PublicKey) {
 }
 
 /** deposit. Если у пользователя ещё нет аккаунта для shares — создаём его в той же транзакции. */
-export async function deposit(wallet: BrowserWallet, amount: bigint): Promise<string> {
+export async function deposit(wallet: BrowserWallet, amount: bigint, createMissingCard = false): Promise<string> {
   await requireWritableVault();
   const accounts = userAccounts(wallet.publicKey);
-  return getProgram(wallet)
+  const program = getProgram(wallet);
+  const cardInstructions = createMissingCard && !(await program.account.userCard.fetchNullable(accounts.userCard))
+    ? [await program.methods.createUserCard()
+      .accountsPartial({ vaultState: vaultPda, userCard: accounts.userCard, user: wallet.publicKey })
+      .instruction()]
+    : [];
+  return program
     .methods.deposit(toBN(amount))
     .accountsPartial(accounts)
     .preInstructions([
+      ...cardInstructions,
       createAssociatedTokenAccountIdempotentInstruction(
         wallet.publicKey,
         accounts.userShareAccount,

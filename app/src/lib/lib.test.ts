@@ -77,7 +77,7 @@ describe("describeError", () => {
   });
 
   it("InMarket объясняет паузу, а не показывает код", () => {
-    expect(describeError({ error: { errorCode: { code: "InMarket" } } })).toMatch(/в рынке/);
+    expect(describeError({ error: { errorCode: { code: "InMarket" } } })).toMatch(/CLMM режимінде/);
   });
 
   it("неизвестная ошибка контракта показывает её имя", () => {
@@ -85,7 +85,7 @@ describe("describeError", () => {
   });
 
   it("отмена в кошельке", () => {
-    expect(describeError({ code: 4001, message: "User rejected the request." })).toMatch(/отменили/);
+    expect(describeError({ code: 4001, message: "User rejected the request." })).toMatch(/бас тарттың/);
   });
 
   it("нет SOL на комиссию", () => {
@@ -95,15 +95,15 @@ describe("describeError", () => {
   });
 
   it("лимит RPC", () => {
-    expect(describeError({ message: "429 Too Many Requests" })).toMatch(/лимит/);
+    expect(describeError({ message: "429 Too Many Requests" })).toMatch(/сұрау шегіне/);
   });
 
   it("не дождались подтверждения — предупреждает, что транзакция могла пройти", () => {
     const text = describeError({
       message: "Transaction was not confirmed in 30.00 seconds. It is unknown if it succeeded or failed.",
     });
-    expect(text).toMatch(/могла пройти/);
-    expect(text).not.toMatch(/Попробуйте ещё раз/);
+    expect(text).toMatch(/орындалған болуы мүмкін/);
+    expect(text).not.toMatch(/Қайта орындауға болады/);
   });
 
   it("таймаут, в подписи которого есть «429», — всё равно «могла пройти», а не лимит RPC", () => {
@@ -112,16 +112,16 @@ describe("describeError", () => {
         "Transaction was not confirmed in 30.00 seconds. It is unknown if it succeeded or failed. " +
         "Check signature 3wGx429LTg6crH7XjjV4 using the Solana Explorer or CLI tools.",
     });
-    expect(text).toMatch(/могла пройти/);
+    expect(text).toMatch(/орындалған болуы мүмкін/);
   });
 
   it("«429» в логах (compute units) — не лимит RPC", () => {
     const text = describeError({ message: "failed", logs: ["Program X consumed 14293 of 200000 compute units"] });
-    expect(text).not.toMatch(/лимит/);
+    expect(text).not.toMatch(/сұрау шегіне/);
   });
 
   it("истёк blockhash — можно повторить", () => {
-    expect(describeError({ message: "Blockhash not found" })).toMatch(/ещё раз/);
+    expect(describeError({ message: "Blockhash not found" })).toMatch(/Қайта орындауға болады/);
   });
 
   it("ошибка с пустым message не даёт пустой текст", () => {
@@ -130,7 +130,7 @@ describe("describeError", () => {
   });
 
   it("0x1 токен-программы — не хватает токенов, а 0x10 — нет", () => {
-    expect(describeError({ message: "failed: custom program error: 0x1" })).toMatch(/токенов/);
-    expect(describeError({ message: "failed: custom program error: 0x10" })).not.toMatch(/токенов/);
+    expect(describeError({ message: "failed: custom program error: 0x1" })).toMatch(/токен жетпейді/);
+    expect(describeError({ message: "failed: custom program error: 0x10" })).not.toMatch(/токен жетпейді/);
   });
 });

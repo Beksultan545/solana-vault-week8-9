@@ -8,7 +8,9 @@
     "create-pool": "ts-node scripts/create-clmm-pool.ts",
     "open-position": "mkdir -p .anchor && flock -n .anchor/week11-position.lock ts-node scripts/open-clmm-position.ts",
     "setup-demo": "mkdir -p .anchor && flock -n .anchor/week14-demo.lock ts-node scripts/setup-demo-vault.ts",
-    "faucet": "ts-node scripts/faucet.ts"
+    "faucet": "ts-node scripts/faucet.ts",
+    "inspect-vault": "ts-node scripts/inspect-vault.ts",
+    "inspect-range": "ts-node scripts/inspect-clmm-range.ts"
   },
   "dependencies": {
     "@coral-xyz/anchor": "^0.31.1",

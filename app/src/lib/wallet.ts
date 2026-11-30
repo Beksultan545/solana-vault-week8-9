@@ -35,11 +35,11 @@ export const hasInjectedWallet = () => injectedProvider() !== undefined;
 
 export async function connectInjected(onlyIfTrusted = false): Promise<BrowserWallet> {
   const provider = injectedProvider();
-  if (!provider) throw new Error("Кошелёк не найден. Установите Phantom: https://phantom.com");
+  if (!provider) throw new Error("Phantom әмияны браузерде табылмады.");
   const { publicKey } = await provider.connect(onlyIfTrusted ? { onlyIfTrusted } : undefined);
   return {
     kind: "injected",
-    name: provider.isPhantom ? "Phantom" : "Кошелёк",
+    name: provider.isPhantom ? "Phantom" : "Әмиян",
     publicKey: new PublicKey(publicKey.toString()),
     signTransaction: (tx) => provider.signTransaction(tx),
     signAllTransactions: (txs) => provider.signAllTransactions(txs),
@@ -81,7 +81,7 @@ export function devWallet(): BrowserWallet {
   }
   return {
     kind: "dev",
-    name: "Тестовый кошелёк",
+    name: "Сынақ әмияны",
     publicKey: kp.publicKey,
     signTransaction: async (tx) => signWith(kp, tx),
     signAllTransactions: async (txs) => txs.map((tx) => signWith(kp, tx)),
